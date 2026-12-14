@@ -119,4 +119,3 @@ myEmbedder = Embedder(bits,37,p, b_kP,r'C:\Users\ahmed\PycharmProjects\Audio_Ste
 myEmbedder.save_stego_audio(r'C:\Users\ahmed\PycharmProjects\Audio_Steganography\samples\stego.wav')
 
 
-
