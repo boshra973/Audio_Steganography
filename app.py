@@ -5,9 +5,9 @@ import stego.spreader as sp
 import stego.embedder as em
 import numpy as np
 
-TARGET_SNR = 45
+TARGET_SNR = 40
 
-myEncoder = be.Bit_Encoder('BAAAAAD\n')
+myEncoder = be.Bit_Encoder('You are blood of our blood, flesh of our flesh, the living Germany.')
 encoded_msg = myEncoder.encode_message()
 
 myWavIO = wv.WavIO(myEncoder.get_bits_count())
