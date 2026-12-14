@@ -5,6 +5,8 @@ class Bit_Encoder:
 
     def __init__(self, text):
         self.text = text
+        self.bipolar_msg_bits = None
+        self.bipolar_msg_length = None
 
     def encode_message(self):
         # 1.    Encode Text
@@ -37,7 +39,9 @@ class Bit_Encoder:
         bipolar_fcs_bits = self.__convert_to_bipolar_stream(binary_fcs_bits)
 
         # 8. Concatenate Bipolar Message + CRC
-        return np.concatenate((bipolar_msg_bits, bipolar_fcs_bits))
+        self.bipolar_msg_bits = np.concatenate((bipolar_msg_bits, bipolar_fcs_bits))
+        self.bipolar_msg_length = len(self.bipolar_msg_bits)
+        return np.array(self.bipolar_msg_bits)
 
     def __convert_to_encoded_bytes(self, text):
         return text.encode("utf-8")
@@ -66,3 +70,6 @@ class Bit_Encoder:
 
     def __get_fcs(self, data, crc_initial_value):
         return binascii.crc_hqx(data, crc_initial_value)
+
+    def get_bits_count(self):
+        return self.bipolar_msg_length

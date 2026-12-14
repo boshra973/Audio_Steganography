@@ -22,7 +22,7 @@ def LFSR_bits_Stream (seed, length, number_of_bits= LFSR_Bits,taps= LFSR_Taps):
       for i in range (length): 
             bit, state = LFSR_Step(state, number_of_bits, taps)
             bit_Stream.append(bit); 
-      return  bit_Stream
+      return bit_Stream
 
 ## mapping the bit_Stream 0s and 1s to -1/+1; 
 def bits_to_chips(bits): 

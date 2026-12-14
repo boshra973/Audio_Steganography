@@ -1,10 +1,10 @@
-from params import LFSR_Bits
+import stego.params as pm
 def validate_key(key):
       if not isinstance(key, str) or key == "":
         raise ValueError("The secret key must be a non-empty string.")
 
       
-def simple_string_hash(text, size_limit=2 ** LFSR_Bits - 1 ):
+def simple_string_hash(text, size_limit=2 ** pm.LFSR_Bits - 1 ):
     hash_value = 2166136261        
     prime = 16777619               
     
@@ -19,9 +19,3 @@ def key_to_seed(key):
 
     h = simple_string_hash(key)
     return h
-
-
-# #Testing
-# print(key_to_seed("kelma ser"))  # Output: 62
-# print(key_to_seed("kelma mesh ser"))  # Output: 42
-# print(key_to_seed("kelma ser"))  # Output: 42
