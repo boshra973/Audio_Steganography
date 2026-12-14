@@ -39,7 +39,7 @@ def generate_chips(key,length):
 
 
 #### testing the bits stream 
-print(LFSR_bits_Stream(9,15,4,(4,3)))
+# print(LFSR_bits_Stream(9,15,4,(4,3)))
 
 ### testing 
 # state = 0b1001

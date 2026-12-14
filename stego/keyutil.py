@@ -21,7 +21,7 @@ def key_to_seed(key):
     return h
 
 
-#Testing
-print(key_to_seed("kelma ser"))  # Output: 62
-print(key_to_seed("kelma mesh ser"))  # Output: 42
-print(key_to_seed("kelma ser"))  # Output: 42
+# #Testing
+# print(key_to_seed("kelma ser"))  # Output: 62
+# print(key_to_seed("kelma mesh ser"))  # Output: 42
+# print(key_to_seed("kelma ser"))  # Output: 42
