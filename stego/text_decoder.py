@@ -1,28 +1,28 @@
 import numpy as np
-from pn_generator import generate_chips
+import stego.pn_generator as pn
 import binascii
 
 class Decoder:
 
-    def __init__(self, stego_song, chips_per_segment ,segments_count , final_song_length, seed ):
+    def __init__(self, stego_song, chips_per_segment ,segments_count, final_song_length , chips ):
         self.stego_song_l = stego_song[:,0]
         self.chips_per_segment = chips_per_segment
         self.segments_count = segments_count
-        self.blocks = self.stego_song_l[:segments_count * chips_per_segment].reshape(segments_count, chips_per_segment)
         self.final_song_length = final_song_length
-        self.seed = seed
-
+        self.blocks = self.stego_song_l[:self.final_song_length].reshape(segments_count, chips_per_segment)
+        self.stego_fcs = None
+        self.calculated_fcs = None
+        self.text = None
+        self.chips = chips
 
     def __correlate(self):
-        chip = np.array(generate_chips(self.seed, self.final_song_length))
-
+        #chips = np.array(pn.generate_chips(self.seed, self.final_song_length))
         totals = []
-        for block in self.blocks:
-            for i in range(0, len(self.blocks)):
-                element_chip = chip[i * self.chips_per_segment: (i + 1) * self.chips_per_segment - 1]
-            totals.append(np.sum(block * element_chip))
-        totals = np.array(totals)
+        for i in range(self.segments_count):
+            chips_per_block = self.chips[i * self.chips_per_segment: (i + 1) * self.chips_per_segment]
+            totals.append(np.sum(self.blocks[i] * chips_per_block))
 
+        totals = np.array(totals)
         return (totals > 0).astype("uint8")
 
 
@@ -30,15 +30,23 @@ class Decoder:
         bits = self.__correlate()
         packed_bytes = np.packbits(bits)
 
-        crc = int.from_bytes(packed_bytes[129:131].tobytes())
-        crc_calculated = binascii.crc_hqx(packed_bytes[0: 129], 0xFFFF)
+        self.stego_fcs  = int.from_bytes(packed_bytes[129:131].tobytes())
+        self.calculated_fcs = binascii.crc_hqx(packed_bytes[0: 129], 0xFFFF)
 
-        if (crc_calculated != crc):
-            return -1
-        else:
-            length = int(packed_bytes[0])
+        length = int(packed_bytes[0])
+        payload = packed_bytes[1: length + 1]
+        self.text = payload.tobytes().decode("utf-8", errors="replace")
 
-            payload = packed_bytes[1: length + 1]
-            text = payload.tobytes().decode("utf-8", errors="replace")
+        if (self.stego_fcs != self.calculated_fcs):
+           return -1
+        else :
+            return 0
 
-            return text
+    def get_calculated_fcs(self):
+        return self.calculated_fcs
+
+    def get_stego_fcs(self):
+        return self.stego_fcs
+
+    def get_text(self):
+        return self.text
