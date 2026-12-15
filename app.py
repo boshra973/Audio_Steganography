@@ -5,9 +5,7 @@ import stego.spreader as sp
 import stego.embedder as em
 import stego.params as pm
 import stego.wavio as wv
-
 import numpy as np
-np.set_printoptions(threshold=np.inf)
 
 print("Welcome to Audio Steganography =)")
 while True: 
@@ -60,7 +58,6 @@ if choice == 1:
     stego_song = myEmbedder.embed()
 
     myWavIO.write_song(stego_song, path_to_save_stego)
-     
 
 elif choice ==2:  
     ## Decoder Logic
@@ -80,3 +77,5 @@ elif choice ==2:
     else:
         print("Success")
         print(myDecoder.get_text())
+
+key = input("\nProgram Finished.\nPress Any Key To Exit.")
