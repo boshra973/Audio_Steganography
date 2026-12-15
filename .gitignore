@@ -1,6 +1,7 @@
 ﻿__pycache__/
 *.pyc
 .venv/
+.venv1/
 build/
 *.spec
 *.exe

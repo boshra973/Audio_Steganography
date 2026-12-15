@@ -31,7 +31,7 @@ class Decoder:
         bits = self.__correlate()
         packed_bytes = np.packbits(bits)
 
-        self.stego_fcs = int.from_bytes(packed_bytes[-2:].tobytes())
+        self.stego_fcs = int.from_bytes(packed_bytes[-2:].tobytes(),byteorder='big')
         self.calculated_fcs = int(binascii.crc_hqx(packed_bytes[0: self.msg_size], 0xFFFF))
 
         length = int(packed_bytes[0])
