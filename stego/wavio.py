@@ -3,36 +3,42 @@ import soundfile as sf
 class WavIO:
 
     def __init__(self, bits_count):
-        self.song = None
-        self.song_length = None
-        self.final_song_length = None
-        self.sampling_freq = None
-        self.segments_count = bits_count
-        self.chips_per_segment = None
+        self._song = None
+        self._song_length = None
+        self._final_song_length = None
+        self._sampling_freq = None
+        self._segments_count = bits_count
+        self._chips_per_segment = None
 
     def read_song(self, path_to_song):
-        self.song, self.sampling_freq = sf.read(path_to_song)
-        self.song_length = len(self.song)
-        self.chips_per_segment = self.song_length // self.segments_count
-        self.final_song_length = self.chips_per_segment * self.segments_count
+        self._song, self._sampling_freq = sf.read(path_to_song)
+        self._song_length = len(self._song)
+        self._chips_per_segment = self._song_length // self._segments_count
+        self._final_song_length = self._chips_per_segment * self._segments_count
 
     def write_song(self, stego_song, output_path):
-        sf.write(output_path, stego_song, self.sampling_freq, subtype='PCM_16')
+        sf.write(output_path, stego_song, self._sampling_freq, subtype='PCM_16')
 
-    def get_segments_count(self):
-        return self.segments_count
+    @property
+    def segments_count(self):
+        return self._segments_count
 
-    def get_chips_per_segment(self):
-        return self.chips_per_segment
+    @property
+    def chips_per_segment(self):
+        return self._chips_per_segment
 
-    def get_final_song_length(self):
-        return self.final_song_length
+    @property
+    def final_song_length(self):
+        return self._final_song_length
 
-    def get_song_length(self):
-        return self.song_length
+    @property
+    def song_length(self):
+        return self._song_length
 
-    def get_song(self):
-        return self.song
+    @property
+    def song(self):
+        return self._song
 
-    def get_sampling_freq(self):
-        return self.sampling_freq
+    @property
+    def sampling_freq(self):
+        return self._sampling_freq
