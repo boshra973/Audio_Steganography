@@ -1,59 +1,68 @@
-import stego.bit_encoder as be
-import stego.wavio as wv
+import stego.text_decoder as dec
+import stego.bit_encoder as enc
 import stego.pn_generator as pn
 import stego.spreader as sp
 import stego.embedder as em
+import stego.params as pm
+import stego.wavio as wv
+
 import numpy as np
-import stego.text_decoder as dec
 
-############### Bushraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ################################
-############### Ezzatttttttttttttttt Waeellllllllll  Reaperrrrrrr  ###############################
 
-TARGET_SNR = 35
+print("Welcome to Audio Steganography =)")
+while True: 
+    choice = int(input("Choose what you need to do: (1/2)\n\t1.\tEncrypt a message to a song.\n\t2.\tDecrypt a message from a song.\n"))
+    if choice == 1 or choice == 2:
+        break
 
-myEncoder = be.Bit_Encoder('You are blood of our blood, flesh of our flesh, the living Germany.')
-encoded_msg = myEncoder.encode_message()
 
-myWavIO = wv.WavIO(myEncoder.get_bits_count())
-myWavIO.read_song('./samples/og_Ya-Ana-Ya-Ana.wav')
+myConstants = pm.Constants(128, 32, (32, 22, 2, 1), 35,"secret key")
 
-pn_sequence = np.array(pn.generate_chips('Seed', myWavIO.get_final_song_length()))
+path_to_choosen_song = input("Enter the path to read the original song: (Must be 16 PCM wav)\n")
+myWavIO = wv.WavIO(myConstants.get_max_msg_size_in_bits())
+myWavIO.read_song(path_to_choosen_song)
 
-mySpread = sp.Spreader(
-    encoded_msg, pn_sequence,
-    myWavIO.get_segments_count(),
-    myWavIO.get_chips_per_segment(),
-    myWavIO.get_final_song_length()
+gen = pn.Chips_Generator(myConstants.get_bit_to_chip(), myConstants.get_LFSR_bits(), myConstants.get_LFSR_taps())
+
+pn_sequence = gen.generate_chips(myConstants.get_key(), myWavIO.get_final_song_length())
+
+if choice == 1:
+    ## Encoder Logic
+    msg_to_be_encoded = input(f"Enter the secret message: (Max of {myConstants.max_payload_size_in_bytes} bytes)\n")
+    path_to_save_stego = input('Enter the path and the name to save the stego song: (e.g., "./folder/song.wav")\n')
+    myEncoder = enc.Bit_Encoder(msg_to_be_encoded)
+    encoded_msg = myEncoder.encode_message()
+    mySpread = sp.Spreader(
+        encoded_msg, pn_sequence,
+        myWavIO.get_segments_count(),
+        myWavIO.get_chips_per_segment(),
+        myWavIO.get_final_song_length()
+        )
+
+    spreaded_msg = mySpread.spread()
+
+    myEmbedder = em.Embedder(
+        encoded_msg,
+        myConstants.get_target_SNR(),
+        pn_sequence,
+        spreaded_msg,
+        myWavIO.get_segments_count(),
+        myWavIO.get_chips_per_segment(),
+        myWavIO.get_song()
     )
+    stego_song = myEmbedder.embed()
 
-spreaded_msg = mySpread.spread()
+    myWavIO.write_song(stego_song, path_to_save_stego)
+     
 
-myEmbedder = em.Embedder(
-    encoded_msg,
-    TARGET_SNR,
-    pn_sequence,
-    spreaded_msg,
-    myWavIO.get_segments_count(),
-    myWavIO.get_chips_per_segment(),
-    myWavIO.get_song()
-)
-stego_song = myEmbedder.embed()
+elif choice ==2:  
+    ## Decoder Logic
+    myDecoder = dec.Decoder(myWavIO.get_song(), myWavIO.get_chips_per_segment() , myWavIO.get_segments_count() ,myWavIO.get_final_song_length(), pn_sequence)
+    text = myDecoder.decode()
+    print(text)
 
-myWavIO.write_song(stego_song, './samples/stego_Ya-Ana-Ya-Ana.wav')
 
-############ Dohaaaaaaaaaaaaaaaa  ALyyyyyyyyyy  Aliaaaaaaaaaaaaaaaa ####################################
 
-myWavIO = wv.WavIO(1048)
-myWavIO.read_song('./samples/stego_Ya-Ana-Ya-Ana.wav')
-
-pn_sequence = np.array(pn.generate_chips('Seed', myWavIO.get_final_song_length()))
-
-myDecoder = dec.Decoder(myWavIO.get_song(), myWavIO.get_chips_per_segment() , myWavIO.get_segments_count() ,myWavIO.get_final_song_length(), pn_sequence)
-text = myDecoder.decode()
-print(text)
-
-print(myDecoder.get_stego_fcs())
-print(myDecoder.get_calculated_fcs())
 
 
 

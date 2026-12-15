@@ -1,18 +1,24 @@
 import binascii
 import numpy as np
+import math
 
 class Bit_Encoder:
 
-    def __init__(self, text):
-        self.text = text
+    def __init__(self, max_payload_size , max_header_size):
+        self.text = None
+        self.max_payload_size = max_payload_size
+        self.max_header_size = max_header_size           
         self.bipolar_msg_bits = None
         self.bipolar_msg_length = None
 
-    def encode_message(self):
+
+    def encode_message(self, text):
+        self.text = text
+
         # 1.    Encode Text
         encoded_text = self.__convert_to_encoded_bytes(self.text)
-        if len(encoded_text) > 255:
-            raise ValueError("UTF-8 encoded message exceeds 255-byte header limit.")
+        if len(encoded_text) > self.max_payload_size:
+            raise ValueError(f"UTF-8 encoded message exceeds {self.max_payload_size}-byte header limit.")
 
         # 2.    Create Binary Header and Bipolar Header
         binary_header_bits = self.__make_header(encoded_text)
@@ -27,8 +33,8 @@ class Bit_Encoder:
         bipolar_msg_bits = np.concatenate((bipolar_header_bits, bipolar_payload_bits))
 
         # 5.    Add padding (129 bytes = 1032 bits)
-        binary_msg_bits = self.__add_padding_in_bits(binary_msg_bits, len(binary_msg_bits), 129 * 8, 0, 0)
-        bipolar_msg_bits = self.__add_padding_in_bits(bipolar_msg_bits, len(bipolar_msg_bits), 129 * 8, -1, 0)
+        binary_msg_bits = self.__add_padding_in_bits(binary_msg_bits, len(binary_msg_bits), (self.max_header_size + self.max_payload_size) * 8, 0, 0)
+        bipolar_msg_bits = self.__add_padding_in_bits(bipolar_msg_bits, len(bipolar_msg_bits), (self.max_header_size + self.max_payload_size) * 8, -1, 0)
 
         # 6.    Pack Binary Message into Bytes instead of Bits
         binary_msg_bytes = np.packbits(binary_msg_bits)
@@ -73,3 +79,5 @@ class Bit_Encoder:
 
     def get_bits_count(self):
         return self.bipolar_msg_length
+
+    
