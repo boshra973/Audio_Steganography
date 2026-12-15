@@ -4,5 +4,6 @@
 build/
 *.spec
 *.exe
+.idea/
 .*
 !.gitignore
