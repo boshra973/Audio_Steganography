@@ -6,8 +6,14 @@ import stego.Embedder as em
 import stego.Constants as pm
 import stego.wavio as wv
 
+RED = '\033[31m'
+GREEN = '\033[32m'
+BLUE = '\033[34m'
+RESET = '\033[0m'
+
 def clear_terminal():
     print("\x1b[2J\x1b[H", end="", flush=True)
+
 
 def print_header():
     clear_terminal()
@@ -17,13 +23,15 @@ def print_header():
     print("            |                                                 |            ")
     print("            ---------------------------------------------------            \n")
 
+
 while True:
     print_header()
-    choice = int(input("Choose what you need to do: (1/2)\n\t1.\tEncrypt a message to a song.\n\t2.\tDecrypt a message from a song.\n>> "))
+    choice = int(input(
+        "Choose what you need to do: (1/2)\n\t1.\tEncrypt a message to a song.\n\t2.\tDecrypt a message from a song.\n>> "))
     if choice == 1 or choice == 2:
         break
 
-myConstants = pm.Constants(128, 32, (32, 22, 2, 1), 35,"secret key")
+myConstants = pm.Constants(128, 32, (32, 22, 2, 1), 35, "secret key")
 
 print_header()
 path_to_chosen_song = input("Enter the path to read the song: (Must be 16 PCM wav)\n>> ")
@@ -55,7 +63,7 @@ if choice == 1:
         myWavIO.segments_count,
         myWavIO.chips_per_segment,
         myWavIO.final_song_length
-        )
+    )
 
     spread_msg = mySpread.spread()
 
@@ -71,8 +79,7 @@ if choice == 1:
     stego_song = myEmbedder.embed()
 
     myWavIO.write_song(stego_song, path_to_save_stego)
-
-    print("Audio Saved Successfully.")
+    print(f"{GREEN}Audio Saved Successfully.{RESET}")
 
     while True:
         inner_choice = input("Do you want to print debugging info? (y/n)\n>> ")
@@ -96,12 +103,12 @@ elif choice == 2:
         myConstants.max_payload_size_in_bytes + myConstants.max_header_size_in_bytes
     )
     if myDecoder.decode() == -1:
-        print("Failure:")
+        print(f"{RED}Failure:{RESET}")
         print(f"Decoded Message is: '{myDecoder.msg}'")
     else:
         print_header()
-        print("Success:")
-        print(f"Decoded Message is: '{myDecoder.msg}'")
+        print(f"{GREEN}Success:{RESET}")
+        print(f"Decoded Message is: '{BLUE}{myDecoder.msg}{RESET}'")
 
     while True:
         inner_choice = input("Do you want to print debugging info? (y/n)\n>> ")
