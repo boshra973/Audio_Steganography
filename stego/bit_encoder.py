@@ -4,21 +4,20 @@ import math
 
 class Bit_Encoder:
 
-    def __init__(self, max_payload_size , max_header_size):
+    def __init__(self, max_payload_size_in_bits , max_header_size_in_bytes):
         self.text = None
-        self.max_payload_size = max_payload_size
-        self.max_header_size = max_header_size           
         self.bipolar_msg_bits = None
         self.bipolar_msg_length = None
-
+        self.max_header_size_in_bytes = max_header_size_in_bytes
+        self.max_payload_size_in_bytes = max_payload_size_in_bits
 
     def encode_message(self, text):
         self.text = text
 
         # 1.    Encode Text
         encoded_text = self.__convert_to_encoded_bytes(self.text)
-        if len(encoded_text) > self.max_payload_size:
-            raise ValueError(f"UTF-8 encoded message exceeds {self.max_payload_size}-byte header limit.")
+        if len(encoded_text) > self.max_payload_size_in_bytes:
+            raise ValueError(f"UTF-8 encoded message exceeds {self.max_payload_size_in_bytes}-byte header limit.")
 
         # 2.    Create Binary Header and Bipolar Header
         binary_header_bits = self.__make_header(encoded_text)
@@ -33,8 +32,8 @@ class Bit_Encoder:
         bipolar_msg_bits = np.concatenate((bipolar_header_bits, bipolar_payload_bits))
 
         # 5.    Add padding (129 bytes = 1032 bits)
-        binary_msg_bits = self.__add_padding_in_bits(binary_msg_bits, len(binary_msg_bits), (self.max_header_size + self.max_payload_size) * 8, 0, 0)
-        bipolar_msg_bits = self.__add_padding_in_bits(bipolar_msg_bits, len(bipolar_msg_bits), (self.max_header_size + self.max_payload_size) * 8, -1, 0)
+        binary_msg_bits = self.__add_padding_in_bits(binary_msg_bits, len(binary_msg_bits), (self.max_header_size_in_bytes + self.max_payload_size_in_bytes) * 8, 0, 0)
+        bipolar_msg_bits = self.__add_padding_in_bits(bipolar_msg_bits, len(bipolar_msg_bits), (self.max_header_size_in_bytes + self.max_payload_size_in_bytes) * 8, -1, 0)
 
         # 6.    Pack Binary Message into Bytes instead of Bits
         binary_msg_bytes = np.packbits(binary_msg_bits)
@@ -68,7 +67,7 @@ class Bit_Encoder:
         padding_size = desired_size - current_size
         if padding_size <= 0:
             return list
-        padding = np.full(padding_size, padding_var)
+        padding = np.full(int(padding_size), int(padding_var))
         if pad_from_left:
             return np.concatenate((padding, list))
         else:
@@ -79,5 +78,3 @@ class Bit_Encoder:
 
     def get_bits_count(self):
         return self.bipolar_msg_length
-
-    

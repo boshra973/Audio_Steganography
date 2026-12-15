@@ -1,19 +1,18 @@
-# all constants should be here 
 import math
-
-#(32, 22, 2, 1)
 
 class Constants: 
     def __init__ (self, max_payload_size_in_bytes, LFSR_bits, LFSR_taps, targer_SNR,key):
         self.max_payload_size_in_bytes = max_payload_size_in_bytes
         self.max_header_size_in_bits = math.log2(self.max_payload_size_in_bytes)
-        while self.max_header_size_in_bits % 8 != 0: 
-            self.max_header_size_in_bits += 1 
+        while self.max_header_size_in_bits % 8 != 0:
+            self.max_header_size_in_bits += 1
+
+        self.max_header_size_in_bytes = int(self.max_header_size_in_bits // 8)
         self.fcs_size_in_bits = 16
         self.max_msg_size_in_bits = (
-                                self.max_header_size_in_bits + 
-                                self.max_payload_size_in_bytes * 8 + 
-                                self.fcs_size_in_bits 
+            self.max_header_size_in_bits +
+            self.max_payload_size_in_bytes * 8 +
+            self.fcs_size_in_bits
         )
         self.LFSR_bits = LFSR_bits
         self.LFSR_taps = LFSR_taps
@@ -49,7 +48,10 @@ class Constants:
 
     def get_key(self):
         return self.key
-    
+
+    def get_max_header_size_in_bytes(self):
+        return self.max_header_size_in_bytes
+
     # Setter
     def set_max_payload_size_in_bytes(self, value):
         self.max_payload_size_in_bytes = value
@@ -78,10 +80,5 @@ class Constants:
     def set_key(self, value):
         self.key = value
 
-        
-
-
-
-
-
-
+    def set_max_header_size_in_bytes(self, value):
+        self.max_header_size_in_bytes = value
