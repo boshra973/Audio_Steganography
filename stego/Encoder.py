@@ -135,37 +135,3 @@ class BitEncoder:
     @property
     def fcs(self):
         return self._fcs
-
-    #   <<<<<<<<<<      Setters     >>>>>>>>>
-
-    @binary_msg_bits_stream.setter
-    def binary_msg_bits_stream(self, value):
-        self._binary_msg_bits_stream = value
-
-    @binary_msg_length_in_bits.setter
-    def binary_msg_length_in_bits(self, value):
-        self._binary_msg_length_in_bits = value
-
-    @binary_msg_bytes_stream.setter
-    def binary_msg_bytes_stream(self, value):
-        self._binary_msg_bytes_stream = value
-
-    @binary_msg_length_in_bytes.setter
-    def binary_msg_length_in_bytes(self, value):
-        self._binary_msg_length_in_bytes = value
-
-    @bipolar_msg_bits_stream.setter
-    def bipolar_msg_bits_stream(self, value):
-        self._bipolar_msg_bits_stream = value
-
-    @bipolar_msg_length_in_bits.setter
-    def bipolar_msg_length_in_bits(self, value):
-        self._bipolar_msg_length_in_bits = value
-
-    @bipolar_msg_bytes_stream.setter
-    def bipolar_msg_bytes_stream(self, value):
-        self._bipolar_msg_bytes_stream = value
-
-    @bipolar_msg_length_in_bytes.setter
-    def bipolar_msg_length_in_bytes(self, value):
-        self._bipolar_msg_length_in_bytes = value
