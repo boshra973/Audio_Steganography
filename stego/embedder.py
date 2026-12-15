@@ -5,25 +5,25 @@ class Embedder:
     def __init__(self,
                  bits,
                  TARGET_SNR,
-                 p,
+                 chips,
                  b_kP,
                  segments_count,
                  chips_per_segment,
                  song
                  ):
         self.y_stego = None
-        self.segments_count = segments_count
+        self.segments_count = int(segments_count)
         self.M = None
         self.R = None
         self.L = None
-        self.chips_per_segment = chips_per_segment
+        self.chips_per_segment = int(chips_per_segment)
         self.y_l_Stego = None
         self.y_r_Stego = None
         self.Song = song
         self.fs = None
         self.bits = bits
-        self.TARGET_SNR = TARGET_SNR
-        self.p = p
+        self.TARGET_SNR = int(TARGET_SNR)
+        self.chips = chips
         self.b_kP = b_kP
 
     def __stereo_to_mono(self):
@@ -38,7 +38,7 @@ class Embedder:
             start = segment * self.chips_per_segment
             end = start + self.chips_per_segment
             M_k = self.M[start:end] #x[n]
-            p_k = self.p[start:end]
+            p_k = self.chips[start:end]
             h_k = np.mean(M_k * p_k)
             b_k = self.bits[segment]
             alpha[segment] = max(m - b_k * h_k, 0)
