@@ -5,4 +5,3 @@ build/
 dist/
 *.spec
 *.exe
-samples/stego_*.wav
