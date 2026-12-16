@@ -162,6 +162,5 @@ def main():
             print(f"Message Bytes: {myDecoder.msg_stream}\n")
             print(f"Decoder's FCS: {myDecoder.calculated_fcs}")
 
-
 if __name__ == "__main__":
     main()
