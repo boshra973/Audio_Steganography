@@ -11,13 +11,20 @@ class WavIO:
         self._chips_per_segment = None
 
     def read_song(self, path_to_song):
-        self._song, self._sampling_freq = sf.read(path_to_song)
+        try:
+            self._song, self._sampling_freq = sf.read(path_to_song)
+        except sf.SoundFileError as e:
+            raise
+
         self._song_length = len(self._song)
         self._chips_per_segment = self._song_length // self._segments_count
         self._final_song_length = self._chips_per_segment * self._segments_count
 
     def write_song(self, stego_song, output_path):
-        sf.write(output_path, stego_song, self._sampling_freq, subtype='PCM_16')
+        try:
+            sf.write(output_path, stego_song, self._sampling_freq, subtype='PCM_16')
+        except sf.SoundFileError as e:
+            raise
 
     @property
     def segments_count(self):
