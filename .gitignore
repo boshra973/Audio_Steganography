@@ -4,7 +4,6 @@
 .venv1/
 build/
 *.spec
-*.exe
 .idea/
 .*
 !.gitignore
