@@ -343,9 +343,9 @@ Do you want to print debugging info? (y/n)
 | Name | GitHub |
 |---|---|
 | `Bushra Akram` | [`@boshra973`](https://github.com/boshra973) |
-| `Abdrahman Ezzat` | [`@abdrrrahman`](https://github.com/Abdrrrahman)` |
-| `Doha Ayman` | [`@doha-aymann`](https://github.com/doha-aymann)` |
-| `Alia Wael` | [`@Alia-elnaggar`](https://github.com/Alia-elnaggar)` |
+| `Abdrahman Ezzat` | [`@abdrrrahman`](https://github.com/Abdrrrahman) |
+| `Doha Ayman` | [`@doha-aymann`](https://github.com/doha-aymann) |
+| `Alia Wael` | [`@Alia-elnaggar`](https://github.com/Alia-elnaggar) |
 | `Aly Anany` | [`@Aly-Ahmed-123`](https://github.com/Aly-Ahmed-123) |
 | `Abdelrahman Elshahed` | [`@Abdelrahman-m-elshahed`](https://github.com/Abdelrahman-m-elshahed) |
 | `Ahmed Wael` | [`@AhmedWaelRocket`](https://github.com/AhmedWaelRocket) |
