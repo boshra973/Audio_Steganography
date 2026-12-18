@@ -6,19 +6,57 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt
 
-def get_ffmpeg():
-    """Return the correct path to ffmpeg (bundled or system)."""
-    if getattr(sys, 'frozen', False):
-        # Running inside PyInstaller bundle
-        base_path = sys._MEIPASS
-        ffmpeg = os.path.join(base_path, "ffmpeg")
-        if os.path.exists(ffmpeg):
-            return ffmpeg
+import os
+import sys
+import shutil
+import stat
 
-    # Fallback: try system PATH
+
+def get_ffmpeg():
+    """Return the path to ffmpeg (bundled with PyInstaller, next to the script, or on system PATH).
+
+    Works on Windows, Linux and macOS.
+    Raises FileNotFoundError if ffmpeg cannot be located.
+    """
+    exe_name = "ffmpeg.exe" if sys.platform.startswith("win") else "ffmpeg"
+
+    # Directories to look in for a bundled copy
+    search_dirs = []
+    if getattr(sys, "frozen", False):
+        # PyInstaller: onefile extracts to _MEIPASS, onedir lives next to the exe
+        if hasattr(sys, "_MEIPASS"):
+            search_dirs.append(sys._MEIPASS)
+        search_dirs.append(os.path.dirname(sys.executable))
+    else:
+        search_dirs.append(os.path.dirname(os.path.abspath(__file__)))
+
+    for base in search_dirs:
+        for candidate in (
+            os.path.join(base, exe_name),
+            os.path.join(base, "ffmpeg", exe_name),  # if bundled in a subfolder
+        ):
+            if os.path.isfile(candidate):
+                _ensure_executable(candidate)
+                return candidate
+
+    # Fallback: system PATH (shutil.which handles .exe on Windows automatically)
     system_ffmpeg = shutil.which("ffmpeg")
     if system_ffmpeg:
         return system_ffmpeg
+
+    raise FileNotFoundError(
+        "ffmpeg not found. Install it or bundle it with the app "
+        "(e.g. PyInstaller: --add-binary \"ffmpeg;.\" on Windows, \"ffmpeg:.\" on Linux/macOS)."
+    )
+
+
+def _ensure_executable(path):
+    """On Unix, make sure the bundled binary has the executable bit set."""
+    if os.name != "nt" and not os.access(path, os.X_OK):
+        try:
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        except OSError:
+            pass
 
 class AttackChannel():
     def __init__(self, sampling_freq, mp3_bitrate="128k", cut_off_freq=15000, lpf_order=8):
