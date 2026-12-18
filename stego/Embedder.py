@@ -58,7 +58,7 @@ class Embedder:
             m = (low + high) / 2
             alpha_k = self._calculate_alpha(m)
             curr_snr = self._calculate_snr(alpha_k)
-            if curr_snr > self._target_snr:
+            if curr_snr > self._target_snr + 1e-4:
                 low = m
             else:
                 high = m

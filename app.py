@@ -6,7 +6,8 @@ import stego.Embedder as em
 import stego.Constants as pm
 import stego.wavio as wv
 import stego.AttackChannel as ac
-import soundfile as sf
+
+import numpy as np
 
 RED = '\033[31m'
 GREEN = '\033[32m'
@@ -46,7 +47,7 @@ def main():
         print_header()
         if read_failed:
             print(f"{RED}Invalid path: {path_to_song}\nTry again{RESET}")
-        path_to_song = input("Enter the path to read the song: (Must be 16 PCM wav)\n(For option 3: the STEGO song)\n>> ")
+        path_to_song = input("Enter the path to read the song: (Must be 16 PCM wav)\n>> ")
         path_to_song = path_to_song.strip()
         if len(path_to_song) >= 2 and path_to_song[0] == path_to_song[-1] and path_to_song[0] in "\"'":
             path_to_song = path_to_song[1:-1]
@@ -204,7 +205,13 @@ def main():
                 write_failed = 1
 
         # read the attacked file back from disk (what a receiver would really get)
-        attacked_from_disk, _ = sf.read(output_path)
+        attacked_io = wv.WavIO(myConstants.max_msg_size_in_bits)
+        attacked_io.read_song(output_path)
+        attacked_from_disk = attacked_io.song
+
+        if attack_choice in ('2', '3'):
+            attacked_from_disk, lag = channel.compensate_delay(myWavIO.song, attacked_from_disk)
+            print(f"Compensated MP3 delay: {lag} samples")
 
         myDecoder = dec.Decoder(
             attacked_from_disk,
@@ -214,23 +221,22 @@ def main():
             pn_sequence,
             myConstants.max_payload_size_in_bytes + myConstants.max_header_size_in_bytes
         )
+        print_header()
+
         status = myDecoder.decode()
 
-        print_header()
         print(f"{GREEN}Attacked song saved.{RESET}")
-        if status == -1:
-            print(f"{RED}CRC check: FAIL (wrong key or damaged audio){RESET}")
-        else:
-            print(f"{GREEN}CRC check: OK{RESET}")
-            print(f"Decoded Message is: '{BLUE}{myDecoder.msg}{RESET}'")
 
         if original_msg != "":
-            sent_bits = enc.BitEncoder(
+            newEnc = enc.BitEncoder(
                 myConstants.max_payload_size_in_bytes,
                 myConstants.max_header_size_in_bytes
-            ).encode_message(original_msg)
-            ber, errors = ac.AttackChannel.calculate_ber(sent_bits, myDecoder._correlate())
-            print(f"BER = {ber:.4f}  ({errors} wrong bits out of {len(sent_bits)})")
+            )
+
+            bipolar_og_msg = newEnc.encode_message(original_msg)
+            binary_og_msg = newEnc.binary_msg_bits_stream
+            ber, errors = ac.AttackChannel.calculate_ber(binary_og_msg, myDecoder._correlate())
+            print(f"BER = {ber:.4f}  ({errors} wrong bits out of {len(binary_og_msg)})")
 
 if __name__ == "__main__":
     main()

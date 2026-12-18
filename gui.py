@@ -3,7 +3,7 @@ gui.py - CustomTkinter front-end for the audio steganography project.
 
 Put this file next to app.py (project root) so `from stego import ...` works.
 
-Install:  pip install customtkinter tkinterdnd2
+Install:  pip install customtkinter tkinterdnd2 reportlab numpy soundfile
 Run:      python gui.py
 Package:  pyinstaller --noconsole --onefile --collect-all customtkinter
                       --collect-all tkinterdnd2 gui.py
@@ -19,11 +19,17 @@ it there and nothing else in this file needs to change.
 import os
 import queue
 import sys
+import tempfile
 import threading
 import traceback
 from tkinter import TclError, filedialog
 
 import customtkinter as ctk
+
+# A worker thread doing heavy Python work can starve the window. Switching threads
+# more often keeps the interface responsive while the attack or the embedding runs.
+sys.setswitchinterval(0.001)
+BUSY = [0]          # number of jobs running; the animated background slows down while > 0
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -36,6 +42,21 @@ except Exception:                      # package missing: run without drop suppo
 # ----------------------------------------------------------------------------
 CONSTANTS_ARGS = (128, 32, (32, 22, 2, 1), 35)
 MAX_MSG_BYTES = 128      # first Constants argument: max payload size in bytes
+SNR_TARGET = 35          # dB, last Constants argument (the course target)
+BER_TARGET = 0.01        # 1 %
+
+# Attack choices, same three as option 3 of app.py plus "all three" for the report.
+ATTACKS = (("lpf", "LPF 15 kHz"), ("mp3", "MP3 128k"),
+           ("both", "LPF + MP3"), ("all", "All three"))
+# (report name, use_lpf, use_mp3)
+SCENARIOS = {
+    "lpf":  [("Low-pass filter 15 kHz", True, False)],
+    "mp3":  [("MP3 128 kbps", False, True)],
+    "both": [("Low-pass filter 15 kHz + MP3 128 kbps", True, True)],
+    "all":  [("Low-pass filter 15 kHz", True, False), ("MP3 128 kbps", False, True),
+             ("Low-pass filter 15 kHz + MP3 128 kbps", True, True)],
+}
+WORK_DIR = os.path.join(tempfile.gettempdir(), "enigma_work")
 
 # ----------------------------------------------------------------------------
 # Themes. Success is always green and failure always red (as in the CLI);
@@ -163,7 +184,11 @@ def run_embed(song_path, message, key, out_path, rep):
     rep.stage(0.92, 0.99, "Writing the stego file...")
     wav.write_song(stego_song, out_path)
 
+    import report as rp
+    snr = rp.snr_db(wav.song, stego_song)
+    snr_text = ("n/a" if snr is None else f"{snr:.2f} dB (target > {SNR_TARGET} dB)")
     return [
+        ("SNR cover vs stego", snr_text),
         ("Message Bytes", getattr(encoder, "binary_msg_bytes_stream", "n/a")),
         ("Encoder's FCS", getattr(encoder, "fcs", "n/a")),
     ]
@@ -191,6 +216,75 @@ def run_decode(stego_path, key, rep):
             ("Stored FCS", getattr(decoder, "stego_fcs", "n/a")),
         ],
     }
+
+
+def run_attack(stego_path, key, original_msg, attack, cover_path, rep):
+    """Option 3 of app.py: attack the stego song, decode it again and measure BER.
+    Returns the report dict used by the Run details panel and by report.write_pdf.
+    The attacked WAV files are kept in WORK_DIR so the player can play them."""
+    import soundfile as sf
+    import stego.AttackChannel as ac
+    import stego.Decoder as dec
+    import stego.Encoder as enc
+    import stego.wavio as wv
+    import report as rp
+
+    consts, wav, chips = _setup(stego_path, key, rep, chips_end=0.12)
+    os.makedirs(WORK_DIR, exist_ok=True)
+
+    snr = None
+    if cover_path:
+        rep.stage(0.12, 0.16, "Measuring the SNR against the cover song...")
+        cover = wv.WavIO(consts.max_msg_size_in_bits)
+        cover.read_song(cover_path)
+        snr = rp.snr_db(cover.song, wav.song)
+
+    sent_bits = None
+    if original_msg:
+        sent_bits = enc.BitEncoder(
+            consts.max_payload_size_in_bytes, consts.max_header_size_in_bytes
+        ).encode_message(original_msg)
+
+    channel = ac.AttackChannel(wav.sampling_freq)
+    todo = SCENARIOS[attack]
+    results, last_path = [], None
+    for i, (name, use_lpf, use_mp3) in enumerate(todo):
+        lo = 0.16 + 0.82 * i / len(todo)
+        hi = 0.16 + 0.82 * (i + 1) / len(todo)
+        rep.stage(lo, hi, f"Attacking: {name}...")
+        attacked = channel.attack(wav.song, use_lpf=use_lpf, use_mp3=use_mp3)
+        path = os.path.join(WORK_DIR, f"attacked_{i}.wav")
+        wav.write_song(attacked, path)            # what a receiver would really get
+        last_path = path
+
+        rep.stage(lo + (hi - lo) * 0.5, hi, f"Decoding: {name}...")
+        from_disk, _ = sf.read(path)
+        decoder = dec.Decoder(
+            from_disk, wav.chips_per_segment, wav.segments_count,
+            wav.final_song_length, chips,
+            consts.max_payload_size_in_bytes + consts.max_header_size_in_bytes,
+        )
+        status = decoder.decode()
+        got = decoder._correlate()
+
+        item = dict(name=name, ber=None, errors=0, total=0, crc_ok=status != -1,
+                    decoded_msg=decoder.msg if status != -1 else "",
+                    sent_bits=None, got_bits=None, error_positions=[])
+        if sent_bits is not None:
+            ber, errors = ac.AttackChannel.calculate_ber(sent_bits, got)
+            s, g, wrong = rp.compare_bits(sent_bits, got)
+            item.update(ber=ber, errors=errors, total=len(s), sent_bits=s,
+                        got_bits=g, error_positions=wrong)
+        results.append(item)
+
+    return dict(
+        created=rp.now_text(),
+        stego_name=os.path.basename(stego_path),
+        cover_name=os.path.basename(cover_path) if cover_path else None,
+        message=original_msg or None,
+        snr_db=snr, snr_target=SNR_TARGET, ber_target=BER_TARGET,
+        scenarios=results, attacked_path=last_path,
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -238,6 +332,8 @@ def _register_tree(widget, on_drop, on_enter, on_leave):
             traceback.print_exc()
         return event.action
 
+    own = {t[0] for t in _drop_targets}        # widgets that have their own handler
+
     def register(w):
         try:
             w.drop_target_register(DND_FILES)
@@ -247,6 +343,8 @@ def _register_tree(widget, on_drop, on_enter, on_leave):
         except Exception:
             pass
         for child in w.winfo_children():
+            if child in own and child is not widget:
+                continue                        # e.g. the cover-song row keeps its own drop
             register(child)
 
     register(widget)
@@ -260,14 +358,45 @@ def enable_drop(widget, on_drop, on_enter=None, on_leave=None):
     _register_tree(widget, on_drop, on_enter, on_leave)
 
 
+_refresh_job = [None]
+
+
 def refresh_drops():
     """Register every drop target again. Native file dialogs can leave the
-    drop registration broken on some systems, so this runs after Browse."""
-    for widget, on_drop, on_enter, on_leave in _drop_targets:
-        try:
-            _register_tree(widget, on_drop, on_enter, on_leave)
-        except Exception:
-            pass
+    drop registration broken on some systems, so this runs after Browse.
+    Several requests close together are merged into one pass."""
+    def run():
+        _refresh_job[0] = None
+        for widget, on_drop, on_enter, on_leave in _drop_targets:
+            try:
+                _register_tree(widget, on_drop, on_enter, on_leave)
+            except Exception:
+                pass
+
+    if _refresh_job[0] is None and _drop_targets:
+        _refresh_job[0] = _drop_targets[0][0].after(150, run)
+
+
+def limit_bytes(textbox, limit, changed=None):
+    """Stop a textbox from holding more than `limit` UTF-8 bytes: typing or
+    pasting past the limit is cut off right away."""
+    inner = textbox._textbox
+
+    def check(_event=None):
+        if not inner.edit_modified():
+            return
+        inner.edit_modified(False)
+        text = textbox.get("1.0", "end").rstrip("\n")
+        data = text.encode("utf-8")
+        if len(data) > limit:
+            keep = textbox.index("insert")
+            textbox.delete("1.0", "end")
+            textbox.insert("1.0", data[:limit].decode("utf-8", "ignore"))
+            textbox.bell()
+        if changed:
+            changed()
+
+    inner.bind("<<Modified>>", check, add="+")
 
 
 # ----------------------------------------------------------------------------
@@ -300,6 +429,16 @@ def primary_button(master, text, command):
                                 font=bold(14), corner_radius=10),
                   fg_color="accent", hover_color="accent_hover",
                   text_color="accent_text")
+
+
+def selector(master, items, command):
+    """Pick one of `items` = [(value, text), ...]; calls command(value) on change.
+    The template replaces this with its sliding switch."""
+    labels = [text for _value, text in items]
+    lookup = {text: value for value, text in items}
+    seg = _segmented(master, labels, lambda text: command(lookup[text]))
+    seg.set(labels[-1])
+    return seg
 
 
 def box(master):
@@ -369,6 +508,30 @@ class DebugPanel(ctk.CTkFrame):
 
     def show_failure(self, text):
         self.show([[("Failure:", "err")], [(text, "err")]])
+
+    def show_attack(self, rpt):
+        snr, target = rpt["snr_db"], rpt["snr_target"]
+        lines = [[("Audio Quality Report", "text")]]
+        if snr is None:
+            lines.append([("SNR: ", "muted"), ("n/a (no cover song)", "muted")])
+        else:
+            ok = snr > target
+            lines.append([("SNR: ", "muted"), (f"{snr:.2f} dB  ", "text"),
+                          (f"{'PASS' if ok else 'FAIL'} (> {target} dB)", "ok" if ok else "err")])
+        lines += [[], [("Robustness Report", "text")]]
+        for sc in rpt["scenarios"]:
+            lines.append([(sc["name"], "info")])
+            lines.append([("   CRC: ", "muted"), ("OK" if sc["crc_ok"] else "FAIL",
+                                                 "ok" if sc["crc_ok"] else "err")])
+            if sc["ber"] is None:
+                lines.append([("   BER: ", "muted"), ("n/a (no original message)", "muted")])
+            else:
+                good = sc["ber"] < rpt["ber_target"]
+                lines.append([("   BER: ", "muted"), (f"{sc['ber'] * 100:.3f} %  ", "text"),
+                              ("PASS" if good else "FAIL", "ok" if good else "err"),
+                              (f"  ({sc['errors']}/{sc['total']} bits)", "muted")])
+        lines += [[], [("Use 'Save report (PDF)' for the full bit-stream tables.", "muted")]]
+        self.show(lines)
 
 
 # ----------------------------------------------------------------------------
@@ -587,6 +750,7 @@ class TaskPanel(ctk.CTkFrame):
         if self._running:
             return
         self._running = True
+        BUSY[0] += 1
         self.button.configure(state="disabled")
         self.status.begin(first_text)
         rep = Reporter(self._queue)
@@ -618,6 +782,7 @@ class TaskPanel(ctk.CTkFrame):
             self.after(50, self._poll)
             return
         self._running = False
+        BUSY[0] = max(0, BUSY[0] - 1)
         self.button.configure(state="normal")
         if finished[0] == "ok":
             self.on_success(finished[1])
@@ -654,6 +819,7 @@ class EmbedPanel(TaskPanel):
         self.message = textbox(msg_box, height=64)
         self.message.pack(fill="x", padx=12, pady=(4, 10))
         self.message.bind("<KeyRelease>", lambda _e: self._update_counter())
+        limit_bytes(self.message, MAX_MSG_BYTES, self._update_counter)
         _hooks.append(self._update_counter)
         self._update_counter()
 
@@ -784,6 +950,111 @@ class DecodePanel(TaskPanel):
 
 
 # ----------------------------------------------------------------------------
+# Attack tab (option 3 of app.py) + reports
+# ----------------------------------------------------------------------------
+class AttackPanel(TaskPanel):
+    def __init__(self, master, debug):
+        super().__init__(master, debug)
+        pad = {"padx": 18, "pady": (10, 0)}
+        self.report = None
+        self._attacked = ""
+        self.mode = ATTACKS[-1][0]
+
+        self.song = FileRow(self, "1. Stego file (WAV)")
+        self.song.pack(fill="x", **pad)
+
+        self.cover = FileRow(self, "2. Original cover song (optional, gives the SNR)")
+        self.cover.pack(fill="x", **pad)
+
+        self.key = KeyRow(self, "3. Secret key")
+        self.key.pack(fill="x", **pad)
+
+        msg_box = box(self)
+        msg_box.pack(fill="x", **pad)
+        head = ctk.CTkFrame(msg_box, fg_color="transparent")
+        head.pack(fill="x", padx=12, pady=(8, 0))
+        label(head, "4. Original message (optional, gives the BER)", anchor="w",
+              font=bold()).pack(side="left")
+        self.message = textbox(msg_box, height=48)
+        self.message.pack(fill="x", padx=12, pady=(4, 10))
+        limit_bytes(self.message, MAX_MSG_BYTES)
+
+        label(self, "5. Attack", anchor="w", font=bold()).pack(fill="x", padx=30, pady=(10, 4))
+        self.picker = selector(self, ATTACKS, self._set_mode)
+        self.picker.pack(fill="x", padx=18)
+
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=18, pady=(14, 0))
+        self.button = primary_button(row, "Run attack", self._on_click)
+        self.button.pack(side="left", fill="x", expand=True)
+        self.report_btn = secondary_button(row, "Save report (PDF)", self._save_report,
+                                           width=150, height=42)
+        self.report_btn.pack(side="left", padx=(10, 0))
+        self.report_btn.configure(state="disabled")
+
+        self.status = StatusArea(self)
+        self.status.pack(fill="x", padx=18, pady=(12, 12))
+        self.song.notify = lambda text: self.status.notice(text, "err")
+        self.cover.notify = lambda text: self.status.notice(text, "err")
+
+    def _set_mode(self, value):
+        self.mode = value
+
+    def attacked_path(self):
+        return self._attacked
+
+    def _message_text(self):
+        return self.message.get("1.0", "end").rstrip("\n")
+
+    def _on_click(self):
+        song, cover, key = self.song.get(), self.cover.get(), self.key.get()
+        text = self._message_text()
+        if not song or not os.path.isfile(song):
+            return self.status.notice("Choose an existing stego file.", "err")
+        if cover and not os.path.isfile(cover):
+            return self.status.notice("The cover song file does not exist.", "err")
+        if not key:
+            return self.status.notice("Enter the secret key.", "err")
+        if len(text.encode("utf-8")) > MAX_MSG_BYTES:
+            return self.status.notice(f"The message is longer than {MAX_MSG_BYTES} bytes.", "err")
+        self.report = None
+        self.report_btn.configure(state="disabled")
+        mode = self.mode
+        self.run_task(lambda rep: run_attack(song, key, text, mode, cover, rep), "Starting...")
+
+    def on_success(self, result):
+        self.report = result
+        self._attacked = result["attacked_path"] or ""
+        self.report_btn.configure(state="normal")
+        fails = sum(1 for sc in result["scenarios"] if not sc["crc_ok"])
+        self.status.success("Attack finished. "
+                            + ("The message survived every attack." if not fails else
+                               f"The checksum failed in {fails} of {len(result['scenarios'])} attacks."))
+        self.debug.show_attack(result)
+
+    def _save_report(self):
+        if not self.report:
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.winfo_toplevel(), defaultextension=".pdf",
+            filetypes=[("PDF report", "*.pdf")], initialfile="stego_report.pdf")
+        self.after(100, refresh_drops)
+        if not path:
+            return
+        path = os.path.normpath(path)
+        try:
+            import report as rp
+            rp.write_pdf(self.report, path)
+        except ImportError:
+            self.status._set_msg("The report needs reportlab: pip install reportlab", "err")
+        except Exception as exc:
+            traceback.print_exc()
+            self.status._set_msg(f"Could not save the report: {exc}", "err")
+        else:
+            self.status._set_msg(f"Report saved to {path}", "ok")
+
+
+# ----------------------------------------------------------------------------
 # Main window
 # ----------------------------------------------------------------------------
 if DND_IMPORTED:
@@ -809,13 +1080,13 @@ def _segmented(master, values, command):
 
 
 class App(_Root):
-    TAB_NAMES = ("Hide a message", "Reveal a message")
+    TAB_NAMES = ("Hide a message", "Reveal a message", "Attack lab")
 
     def __init__(self):
         super().__init__()
         self.title("Audio Steganography")
-        self.geometry("740x900")
-        self.minsize(680, 780)
+        self.geometry("740x1000")
+        self.minsize(680, 900)
         themed(self, fg_color="bg")
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)       # the debug panel takes the spare space
@@ -845,8 +1116,10 @@ class App(_Root):
 
         self.embed_panel = EmbedPanel(self.stack, self.debug)
         self.decode_panel = DecodePanel(self.stack, self.debug)
+        self.attack_panel = AttackPanel(self.stack, self.debug)
         self.panels = {self.TAB_NAMES[0]: self.embed_panel,
-                       self.TAB_NAMES[1]: self.decode_panel}
+                       self.TAB_NAMES[1]: self.decode_panel,
+                       self.TAB_NAMES[2]: self.attack_panel}
         for panel in self.panels.values():
             panel.grid(row=0, column=0, sticky="nsew")
         self.tabs.set(self.TAB_NAMES[0])
