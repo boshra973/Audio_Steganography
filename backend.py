@@ -139,9 +139,9 @@ def bold(size=13):
 # ----------------------------------------------------------------------------
 def _setup(song_path, key, rep, chips_end):
     """Common steps: constants, WAV reader, chip sequence."""
-    import stego.ChipsGenerator as pn
-    import stego.Constants as pm
-    import stego.wavio as wv
+    import enigma_stego.ChipsGenerator as pn
+    import enigma_stego.Constants as pm
+    import enigma_stego.wavio as wv
 
     rep.stage(0.00, 0.05, "Reading the song...")
     consts = pm.Constants(*CONSTANTS_ARGS, key)
@@ -157,9 +157,9 @@ def _setup(song_path, key, rep, chips_end):
 def run_embed(song_path, message, key, out_path, rep):
     """Hide `message` in the song and write `out_path`.
     Returns the debugging info to display; raises on failure."""
-    import stego.Embedder as em
-    import stego.Encoder as enc
-    import stego.spreader as sp
+    import enigma_stego.Embedder as em
+    import enigma_stego.Encoder as enc
+    import enigma_stego.spreader as sp
 
     consts, wav, chips = _setup(song_path, key, rep, chips_end=0.35)
 
@@ -196,7 +196,7 @@ def run_embed(song_path, message, key, out_path, rep):
 
 def run_decode(stego_path, key, rep):
     """Returns {"ok": bool, "msg": str, "debug": [(name, value), ...]}."""
-    import stego.Decoder as dec
+    import enigma_stego.Decoder as dec
 
     consts, wav, chips = _setup(stego_path, key, rep, chips_end=0.65)
 
@@ -223,10 +223,10 @@ def run_attack(stego_path, key, attack, cover_path, rep):
     the key), and its bits are the reference for the BER, so nothing has to be
     typed again. Returns the report dict used by the Run details panel and by
     report.write_pdf. The attacked WAV files are kept in WORK_DIR for the player."""
-    import stego.AttackChannel as ac
-    import stego.Decoder as dec
-    import stego.Encoder as enc
-    import stego.wavio as wv
+    import enigma_stego.AttackChannel as ac
+    import enigma_stego.Decoder as dec
+    import enigma_stego.Encoder as enc
+    import enigma_stego.wavio as wv
     import report as rp
 
     consts, wav, chips = _setup(stego_path, key, rep, chips_end=0.10)

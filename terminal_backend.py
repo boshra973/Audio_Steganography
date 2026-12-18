@@ -1,11 +1,11 @@
-import stego.Decoder as dec
-import stego.Encoder as enc
-import stego.ChipsGenerator as pn
-import stego.spreader as sp
-import stego.Embedder as em
-import stego.Constants as pm
-import stego.wavio as wv
-import stego.AttackChannel as ac
+import enigma_stego.Decoder as dec
+import enigma_stego.Encoder as enc
+import enigma_stego.ChipsGenerator as pn
+import enigma_stego.spreader as sp
+import enigma_stego.Embedder as em
+import enigma_stego.Constants as pm
+import enigma_stego.wavio as wv
+import enigma_stego.AttackChannel as ac
 
 import numpy as np
 

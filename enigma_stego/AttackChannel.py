@@ -5,10 +5,6 @@ import tempfile
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt
-
-import os
-import sys
-import shutil
 import stat
 
 
