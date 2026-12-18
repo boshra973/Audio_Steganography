@@ -3,7 +3,7 @@ import numpy as np
 
 class BitEncoder:
 
-    def __init__(self, max_payload_size_in_bytes , max_header_size_in_bytes):
+    def __init__(self, max_payload_size_in_bytes, max_header_size_in_bytes):
         self._fcs = None
         self._text = None
 

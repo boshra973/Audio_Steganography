@@ -3,6 +3,7 @@
 .venv/
 .venv1/
 build/
+dist/
 *.spec
 *.exe
 .idea/
