@@ -3,12 +3,10 @@ template_1.py - Accordio-style skin with a moving background. Needs Pillow.
 Keep it next to gui.py, report.py and app.py's `stego` package, then run:
     python template_1.py
 
-Pages: Hide (amber, drifting bits), Reveal (ice blue, drifting bits) and
-Attack lab (red, jittering scope and dripping blood). All processing,
+Pages: Hide and Reveal (amber, drifting bits) and Attack lab (red, dripping blood). All processing,
 validation, threading, drag and drop and the PDF report come from gui.py and
 report.py; this file is only the skin, the player and the animated background.
 """
-import math
 import os
 import random
 import shutil
@@ -22,6 +20,7 @@ from tkinter import filedialog
 from tkinter import font as tkfont
 
 import customtkinter as ctk
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 
@@ -29,11 +28,11 @@ import gui
 
 # ------------------------------------------------------------ design tokens
 BASE = {
-    "Light": dict(rim="#ffffff", bg="#e2e5d8", card="#fbfcf8", tile="#eeefe6", field="#fbfcf8",
-                  border="#d8d9cc", text="#1e1f14", muted="#727364",
+    "Light": dict(rim="#ffffff", bg="#dde4ee", card="#f8faff", tile="#e9eef6", field="#f8faff",
+                  border="#d0d8e6", text="#141a26", muted="#66718a",
                   ok="#2f7d4a", err="#bf4330"),
-    "Dark": dict(rim="#57594a", bg="#0e0f08", card="#202216", tile="#2a2b1b", field="#202216",
-                 border="#3d3e2c", text="#eeede4", muted="#9b9c8a",
+    "Dark": dict(rim="#3b4862", bg="#070a11", card="#101622", tile="#19212f", field="#101622",
+                 border="#2a3548", text="#e8edf7", muted="#8f9ab0",
                  ok="#7fd69b", err="#ff7b66"),
 }
 # the third page leans red everywhere (background, cards, borders), not just the accent
@@ -44,11 +43,12 @@ PAGE_TINT = {
                      border="#472a2c", rim="#613a3c", text="#f3e5e4", muted="#ac9190",
                      err="#ff9486")},
 }
-# one accent per page: amber to hide, ice blue to reveal, red to attack
+# one accent per page: amber to hide and reveal (the same on both), red to attack
 # (colour, hover, text on the colour)
+_AMBER = {"Light": ("#d99f37", "#c58d28", "#17180d"), "Dark": ("#dca848", "#ecbd62", "#17180d")}
 ACCENTS = (
-    {"Light": ("#d99f37", "#c58d28", "#17180d"), "Dark": ("#dca848", "#ecbd62", "#17180d")},
-    {"Light": ("#2b86c5", "#2272aa", "#17180d"), "Dark": ("#67c1f0", "#8fd2f6", "#17180d")},
+    _AMBER,
+    _AMBER,
     {"Light": ("#c8323a", "#ad262e", "#ffffff"), "Dark": ("#ff4d58", "#ff737c", "#1a0809")},
 )
 THEMES = {}
@@ -85,21 +85,20 @@ class _Actor:
 class Backdrop(tk.Canvas):
     """Animated background.
     mode "bits":  blurred columns of 0s and 1s drifting down.
-    mode "blood": a red scope that sways and jitters, with blood running down.
+    mode "blood": blood running down.
     Near layers are bigger and faster. Everything moves in whole pixels per frame
     so nothing judders, and the frosted panes copy the positions kept here."""
 
     BITS = ((12, 2.6, 70, 1), (16, 1.3, 120, 2), (22, .6, 165, 3))    # size, blur, alpha, px/frame
     BLOOD = ((9, 2.4, 95, 1), (15, 1.4, 150, 2), (24, .6, 205, 4))    # width, blur, alpha, px/frame
     SPACING = {"bits": (48, 64, 88), "blood": (120, 180, 280)}
-    SCOPE = 1800
     FRAME_MS = 40                 # 25 fps; doubled while a job is running
 
     def __init__(self, master):
         super().__init__(master, highlightthickness=0, bd=0)
         self.mode, self.size, self.w, self.h = "bits", None, 1000, 740
-        self.drops, self.scope, self.panes, self.cache = [], None, [], {}
-        self.frame, self.kick, self.shake, self._job = 0, (0, 0), (0, 0), None
+        self.drops, self.panes, self.cache, self._job = [], [], {}, None
+        self.frame = 0
         self.bind("<Configure>", self._on_resize)
         self.after(self.FRAME_MS, self._tick)
 
@@ -118,9 +117,8 @@ class Backdrop(tk.Canvas):
     def _make(self, mode, colour, frost):
         rng = random.Random(7)                      # same shapes in every colour
         make = self._bits if mode == "bits" else self._blood
-        layers = [[make(size, blur, alpha, colour, rng, frost) for _ in range(4)]
-                  for size, blur, alpha, _speed in self.layers(mode)]
-        return {"layers": layers, "scope": self._scope(colour, frost) if mode == "blood" else None}
+        return [[make(size, blur, alpha, colour, rng, frost) for _ in range(4)]
+                for size, blur, alpha, _speed in self.layers(mode)]
 
     @staticmethod
     def _rgb(colour):
@@ -165,29 +163,6 @@ class Backdrop(tk.Canvas):
                   fill=glint + (int(alpha * .7),))
         return ImageTk.PhotoImage(img.filter(ImageFilter.GaussianBlur(blur))), length, pad
 
-    def _scope(self, colour, frost):
-        """Just the reticle lines: a duplex crosshair with mil-dots, no ring."""
-        pad = 48 if frost else 0
-        blur, alpha = (7, 125) if frost else (1.1, 85)
-        S = self.SCOPE
-        big = 2 * (S + 2 * pad)                      # draw at 2x, then smooth down
-        c, R = big / 2, S
-        img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        ink = self._rgb(colour) + (alpha,)
-        gap = R * .05
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):            # four crosshair arms
-            def pt(r):
-                return (c + dx * r, c + dy * r)
-            d.line((*pt(R * .98), *pt(R * .30)), fill=ink, width=26)   # thick outer post
-            d.line((*pt(R * .30), *pt(gap)), fill=ink, width=7)        # thin inner wire
-            for k in range(1, 7):                                      # mil-dots
-                x, y = pt(gap + k * R * .04)
-                d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=ink)
-        d.ellipse((c - 11, c - 11, c + 11, c + 11), fill=ink)
-        img = img.resize((big // 2, big // 2), Image.LANCZOS).filter(ImageFilter.GaussianBlur(blur))
-        return ImageTk.PhotoImage(img), S, pad
-
     def prewarm(self, looks):
         """Make the sprites of the other pages in the background, one per call."""
         if looks:
@@ -211,22 +186,18 @@ class Backdrop(tk.Canvas):
         self.w, self.h = self.size
         self.configure(bg=T["bg"])
         look = self.look()
-        self.drops, self.scope = [], None
-        if look["scope"]:
-            img, h, _pad = look["scope"]
-            self.scope = _Actor(self.create_image(0, 0, image=img, anchor="nw"), 0, 0, 0, -1, 0, h)
-            self._place_scope()
+        self.drops = []
         w, h = max(self.w, 1000), max(self.h, 740)
         for layer, (_size, _blur, _alpha, speed) in enumerate(self.layers(self.mode)):
             gap = self.SPACING[self.mode][layer]
             for x in range(0, w, gap):
                 n = random.randrange(4)
-                img, sprite_h, _pad = look["layers"][layer][n]
+                img, sprite_h, _pad = look[layer][n]
                 ax, ay = x + random.randint(0, gap // 2), random.randint(-sprite_h, h)
                 item = self.create_image(ax, ay, image=img, anchor="nw")
                 self.drops.append(_Actor(item, ax, ay, speed, layer, n, sprite_h))
         for pane in self.panes:
-            pane.build()
+            pane.build_items()
 
     def restyle(self, mode):
         """New palette and/or page. Same mode: swap the images and keep every
@@ -237,25 +208,9 @@ class Backdrop(tk.Canvas):
             return self.build()
         look = self.look()
         for a in self.drops:
-            self.itemconfigure(a.item, image=look["layers"][a.layer][a.n][0])
-        if self.scope:
-            self.itemconfigure(self.scope.item, image=look["scope"][0])
+            self.itemconfigure(a.item, image=look[a.layer][a.n][0])
         for pane in self.panes:
-            pane.build()
-
-    def _place_scope(self):
-        """Centre of the window plus breathing sway, hand tremor and the odd kick."""
-        a, t = self.scope, self.frame
-        if t % 2 == 0:
-            self.shake = (random.randint(-2, 2), random.randint(-2, 2))
-        if random.random() < .02:
-            self.kick = (random.randint(-11, 11), random.randint(-9, 9))
-        self.kick = (int(self.kick[0] * .82), int(self.kick[1] * .82))
-        a.x = (self.w - self.SCOPE) // 2 + round(8 * math.sin(t * .045) + 3 * math.sin(t * .11)) \
-            + self.shake[0] + self.kick[0]
-        a.y = (self.h - self.SCOPE) // 2 + round(6 * math.cos(t * .037) + 2.5 * math.sin(t * .13)) \
-            + self.shake[1] + self.kick[1]
-        self.coords(a.item, a.x, a.y)
+            pane.recolour()
 
     def _tick(self):
         self.frame += 1
@@ -266,8 +221,6 @@ class Backdrop(tk.Canvas):
                 if self.mode == "blood":                 # a new drip starts somewhere else
                     a.x = random.randint(-10, max(self.w, 1000))
             self.coords(a.item, a.x, a.y)
-        if self.scope and self.frame % 2 == 0:       # the big reticle image: every other frame
-            self._place_scope()
         for pane in self.panes:
             pane.sync()
         self.after(self.FRAME_MS * (2 if gui.BUSY[0] else 1), self._tick)
@@ -368,8 +321,13 @@ gui.FileRow, gui.StatusArea = FileRow, Progress
 # ------------------------------------------------------------ frosted glass
 class Glass(tk.Canvas):
     """A window in a card: the background shows through, heavily blurred, under a
-    soft tint with rounded corners. It copies the positions kept by the Backdrop,
-    so it needs no animation of its own."""
+    soft tint with rounded corners.
+
+    It copies the positions kept by the Backdrop, so it needs no animation of its
+    own. Two things are kept apart on purpose, so that nothing is ever stale:
+      * the sprites (build_items / recolour) only change with the page or palette;
+      * the veil and the text (layout) follow the pane's size straight away, with
+        no delay, and the position of the pane is measured on every frame."""
 
     _veils = {}                                   # (size, colours) -> image
 
@@ -377,25 +335,19 @@ class Glass(tk.Canvas):
         super().__init__(master, height=master._apply_widget_scaling(height),
                          highlightthickness=0, bd=0)
         self.scale, self.rain = master._apply_widget_scaling, rain
-        self.items, self.lines, self.off, self._job = [], (), (0, 0), None
-        self.veil = None
+        self.items, self.lines, self.off, self.veil = [], (), (0, 0), None
         rain.panes.append(self)
-        self.bind("<Configure>", self._on_resize)
-
-    def _on_resize(self, _event):
-        if self._job:
-            self.after_cancel(self._job)
-        self._job = self.after(60, self.build)    # once, after the layout settles
+        self.bind("<Configure>", lambda _e: self.layout())
 
     def set_text(self, *lines):
         self.lines = lines
-        self.build()
+        self.layout()
 
     def _veil_image(self, w, h):
         """Card colour outside a rounded window, a light tint inside, thin rim."""
         key = (w, h, T["card"], T["border"])
         if key not in self._veils:
-            if len(self._veils) > 12:
+            if len(self._veils) > 24:
                 self._veils.clear()
             card, rim = self.rain._rgb(T["card"]), self.rain._rgb(T["border"])
             k, r = 3, round(self.scale(12)) * 3
@@ -407,32 +359,41 @@ class Glass(tk.Canvas):
             self._veils[key] = ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
         return self._veils[key]
 
-    def build(self):
-        if self._job:
-            self.after_cancel(self._job)
-            self._job = None
-        self.delete("all")
-        self.configure(bg=T["card"])
-        w, h = self.winfo_width(), self.winfo_height()
+    def build_items(self):
+        """Copies of the background sprites (new page or new window size)."""
+        self.delete("sprite")
         look = self.rain.look(frost=True)
         self.items = []
-        if self.rain.scope:
-            self.items.append((self.create_image(0, -9999, image=look["scope"][0], anchor="nw"),
-                               self.rain.scope, look["scope"][2]))
         for a in self.rain.drops:
-            img, _h, pad = look["layers"][a.layer][a.n]
-            self.items.append((self.create_image(0, -9999, image=img, anchor="nw"), a, pad))
+            img, _h, pad = look[a.layer][a.n]
+            self.items.append((self.create_image(0, -9999, image=img, anchor="nw",
+                                                 tags="sprite"), a, pad))
+        self.layout()                             # keeps the veil and text on top
+        self.measure()
+        self.sync()
+
+    def recolour(self):
+        """Same sprites, new palette: swap the images in place."""
+        self.configure(bg=T["card"])
+        look = self.rain.look(frost=True)
+        for item, a, _pad in self.items:
+            self.itemconfigure(item, image=look[a.layer][a.n][0])
+        self.layout()
+
+    def layout(self):
+        """Veil and text, drawn above the sprites; follows the size at once."""
+        self.delete("veil", "text")
+        self.configure(bg=T["card"])
+        w, h = self.winfo_width(), self.winfo_height()
         if w > 24 and h > 24:
             self.veil = self._veil_image(w, h)
-            self.create_image(0, 0, image=self.veil, anchor="nw")
+            self.create_image(0, 0, image=self.veil, anchor="nw", tags="veil")
         family = ctk.ThemeManager.theme["CTkFont"]["family"]
         y = self.scale(24)
         for text, size, weight, role in self.lines:
-            self.create_text(w / 2, y, text=text, fill=T[role],
+            self.create_text(w / 2, y, text=text, fill=T[role], tags="text",
                              font=(family, -round(self.scale(size)), weight))
             y += self.scale(size + 14)
-        self.measure()
-        self.sync()
 
     def measure(self):
         self.off = (self.winfo_rootx() - self.rain.winfo_rootx(),
@@ -441,8 +402,7 @@ class Glass(tk.Canvas):
     def sync(self):
         if not self.winfo_ismapped():
             return
-        if self.rain.frame % 12 == 0:             # catches layout shifts without a resize
-            self.measure()
+        self.measure()                            # cheap, and never out of date
         dx, dy = self.off
         for item, a, pad in self.items:
             self.coords(item, a.x - dx - pad, a.y - dy - pad)
@@ -552,12 +512,12 @@ class Player(ctk.CTkFrame):
     """Play, pause and seek 16-bit PCM WAV files, and save a copy with "Save as".
     `sources` maps name -> getter that returns a file path."""
 
-    SAVE_NAMES = {"With message": "stego.wav", "Attacked": "attacked.wav"}
-
     def __init__(self, master):
         super().__init__(master, corner_radius=CARD_R, border_width=1)
         themed(self, fg_color="card", border_color="rim")
         self.sources, self.choice = {}, None
+        self.saves = None                 # (getter, default file name) of the NEW song
+        self.volume = 0.8
         self.stream = self.data = self.loaded = None
         self.pos, self.frame, self.rate, self.resume = 0, 4, 44100, 0.0
         self._busy = False
@@ -577,6 +537,14 @@ class Player(ctk.CTkFrame):
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", padx=12, pady=(2, 12))
         row.columnconfigure((0, 2), weight=1, uniform="side")
+        vol = ctk.CTkFrame(row, fg_color="transparent")
+        vol.grid(row=0, column=0, sticky="w")
+        gui.label(vol, "Vol", role="muted").pack(side="left", padx=(4, 4))
+        self.vol = themed(ctk.CTkSlider(vol, from_=0, to=1, width=72, command=self._volume),
+                          fg_color="border", progress_color="brand",
+                          button_color="brand", button_hover_color="accent_hover")
+        self.vol.set(self.volume)
+        self.vol.pack(side="left")
         self.play = themed(ctk.CTkButton(row, text="▶", width=48, height=48,
                                          corner_radius=24, command=self.toggle),
                            fg_color="accent", hover_color="accent_hover",
@@ -586,9 +554,16 @@ class Player(ctk.CTkFrame):
         self.save.grid(row=0, column=2, sticky="e")
         self._poll()
 
-    def show(self, sources):
+    def _volume(self, value):
+        self.volume = float(value)
+
+    def show(self, sources, saves=None):
+        """sources: name -> getter of the tracks to play. saves: (getter, file name)
+        of the song "Save as" keeps, whichever track is selected; None = nothing to save."""
         self.stop()
         self.resume = 0.0
+        self.saves = saves
+        self.save.configure(state="normal" if saves else "disabled")
         self.sources, self.choice = sources, next(iter(sources))
         if len(sources) > 1:
             self.switch.items = [(n, n) for n in sources]
@@ -662,14 +637,15 @@ class Player(ctk.CTkFrame):
         check()
 
     def save_as(self):
-        """Copy the track that is selected to a place the user picks."""
-        path = self._path()
-        if not path:
-            return self.info.configure(text="There is no file to save yet.")
+        """Copy the NEW song (the stego or the attacked file) to a place the user
+        picks, whichever track the switch is on."""
+        getter, name = self.saves if self.saves else (None, "song.wav")
+        path = getter() if getter else ""
+        if not path or not os.path.isfile(path):
+            return self.info.configure(text="There is no new song to save yet.")
         target = filedialog.asksaveasfilename(
             parent=self.winfo_toplevel(), defaultextension=".wav",
-            filetypes=[("WAV audio", "*.wav")],
-            initialfile=self.SAVE_NAMES.get(self.choice, os.path.basename(path)))
+            filetypes=[("WAV audio", "*.wav")], initialfile=name)
         gui.refresh_drops()                        # native dialogs can break drag and drop
         if not target:
             return
@@ -710,6 +686,9 @@ class Player(ctk.CTkFrame):
 
             def feed(out, frames, _time, _status):
                 chunk = self.data[self.pos:self.pos + frames * self.frame]
+                if self.volume < 0.995 and chunk:
+                    chunk = (np.frombuffer(chunk, dtype=np.int16) * self.volume
+                             ).astype(np.int16).tobytes()
                 out[:len(chunk)] = chunk
                 out[len(chunk):] = bytes(len(out) - len(chunk))
                 self.pos += len(chunk)
@@ -892,12 +871,13 @@ class ModernApp(gui.App):
             self.debug.show_placeholder()      # drop the other page's run details
             panel = self.panels[name]
             if name == self.TAB_NAMES[0]:
-                self.player.show({"Original": panel.song.get, "With message": panel.out.get})
+                self.player.show({"Original": panel.song.get, "With message": panel.out.get},
+                                 saves=(panel.out.get, "stego.wav"))
             elif name == self.TAB_NAMES[1]:
-                self.player.show({"Stego file": panel.song.get})
+                self.player.show({"Stego file": panel.song.get})      # nothing new to save
             else:
-                self.player.show({"Stego file": panel.song.get,
-                                  "Attacked": panel.attacked_path})
+                self.player.show({"Stego file": panel.song.get, "Attacked": panel.attacked_path},
+                                 saves=(panel.attacked_path, "attacked.wav"))
         self.current = name
         for other, panel in self.panels.items():   # only one panel is ever drawn
             panel.grid() if other == name else panel.grid_remove()

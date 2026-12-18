@@ -218,74 +218,78 @@ def run_decode(stego_path, key, rep):
     }
 
 
-def run_attack(stego_path, key, original_msg, attack, cover_path, rep):
-    """Option 3 of app.py: attack the stego song, decode it again and measure BER.
-    Returns the report dict used by the Run details panel and by report.write_pdf.
-    The attacked WAV files are kept in WORK_DIR so the player can play them."""
-    import soundfile as sf
+def run_attack(stego_path, key, attack, cover_path, rep):
+    """Option 3 of app.py. The message the stego file carries is read first (with
+    the key), and its bits are the reference for the BER, so nothing has to be
+    typed again. Returns the report dict used by the Run details panel and by
+    report.write_pdf. The attacked WAV files are kept in WORK_DIR for the player."""
     import stego.AttackChannel as ac
     import stego.Decoder as dec
     import stego.Encoder as enc
     import stego.wavio as wv
     import report as rp
 
-    consts, wav, chips = _setup(stego_path, key, rep, chips_end=0.12)
+    consts, wav, chips = _setup(stego_path, key, rep, chips_end=0.10)
+    limit = consts.max_payload_size_in_bytes + consts.max_header_size_in_bytes
     os.makedirs(WORK_DIR, exist_ok=True)
+
+    # the reference: what the clean stego file says
+    rep.stage(0.10, 0.18, "Reading the hidden message...")
+    clean = dec.Decoder(wav.song, wav.chips_per_segment, wav.segments_count,
+                        wav.final_song_length, chips, limit)
+    message, sent_bits = None, None
+    if clean.decode() != -1:
+        message = clean.msg
+        newEnc = enc.BitEncoder(consts.max_payload_size_in_bytes,
+                                consts.max_header_size_in_bytes)
+        newEnc.encode_message(message)
+        sent_bits = newEnc.binary_msg_bits_stream
 
     snr = None
     if cover_path:
-        rep.stage(0.12, 0.16, "Measuring the SNR against the cover song...")
+        rep.stage(0.18, 0.22, "Measuring the SNR against the cover song...")
         cover = wv.WavIO(consts.max_msg_size_in_bits)
         cover.read_song(cover_path)
         snr = rp.snr_db(cover.song, wav.song)
-
-    sent_bits = None
-    if original_msg:
-        newEnc = enc.BitEncoder(
-            consts.max_payload_size_in_bytes,
-            consts.max_header_size_in_bytes
-        )
-
-        bipolar_og_msg = newEnc.encode_message(original_msg)
-        sent_bits = newEnc.binary_msg_bits_stream
 
     channel = ac.AttackChannel(wav.sampling_freq)
     todo = SCENARIOS[attack]
     results, last_path = [], None
     for i, (name, use_lpf, use_mp3) in enumerate(todo):
-        lo = 0.16 + 0.82 * i / len(todo)
-        hi = 0.16 + 0.82 * (i + 1) / len(todo)
+        lo = 0.22 + 0.76 * i / len(todo)
+        hi = 0.22 + 0.76 * (i + 1) / len(todo)
         rep.stage(lo, hi, f"Attacking: {name}...")
         attacked = channel.attack(wav.song, use_lpf=use_lpf, use_mp3=use_mp3)
         path = os.path.join(WORK_DIR, f"attacked_{i}.wav")
-        wav.write_song(attacked, path)            # what a receiver would really get
-        last_path = path
+        wav.write_song(attacked, path)
 
         rep.stage(lo + (hi - lo) * 0.5, hi, f"Decoding: {name}...")
-        from_disk, _ = sf.read(path)
-        decoder = dec.Decoder(
-            from_disk, wav.chips_per_segment, wav.segments_count,
-            wav.final_song_length, chips,
-            consts.max_payload_size_in_bytes + consts.max_header_size_in_bytes,
-        )
-        status = decoder.decode()
+        attacked_io = wv.WavIO(consts.max_msg_size_in_bits)   # what a receiver would get
+        attacked_io.read_song(path)
+        from_disk = attacked_io.song
+        if use_mp3:
+            from_disk, _lag = channel.compensate_delay(wav.song, from_disk)
+        last_path = path
+
+        decoder = dec.Decoder(from_disk, wav.chips_per_segment, wav.segments_count,
+                              wav.final_song_length, chips, limit)
+        decoder.decode()
         got = decoder._correlate()
 
-        item = dict(name=name, ber=None, errors=0, total=0, crc_ok=status != -1,
-                    decoded_msg=decoder.msg if status != -1 else "",
+        item = dict(name=name, ber=None, errors=0, total=0,
                     sent_bits=None, got_bits=None, error_positions=[])
         if sent_bits is not None:
             ber, errors = ac.AttackChannel.calculate_ber(sent_bits, got)
-            s, g, wrong = rp.compare_bits(sent_bits, got)
-            item.update(ber=ber, errors=errors, total=len(s), sent_bits=s,
-                        got_bits=g, error_positions=wrong)
+            s_bits, g_bits, wrong = rp.compare_bits(sent_bits, got)
+            item.update(ber=ber, errors=errors, total=len(s_bits), sent_bits=s_bits,
+                        got_bits=g_bits, error_positions=wrong)
         results.append(item)
 
     return dict(
         created=rp.now_text(),
         stego_name=os.path.basename(stego_path),
         cover_name=os.path.basename(cover_path) if cover_path else None,
-        message=original_msg or None,
+        message=message,
         snr_db=snr, snr_target=SNR_TARGET, ber_target=BER_TARGET,
         scenarios=results, attacked_path=last_path,
     )
@@ -523,13 +527,12 @@ class DebugPanel(ctk.CTkFrame):
             lines.append([("SNR: ", "muted"), (f"{snr:.2f} dB  ", "text"),
                           (f"{'PASS' if ok else 'FAIL'} (> {target} dB)", "ok" if ok else "err")])
         lines += [[], [("Robustness Report", "text")]]
+        if rpt["message"] is None:
+            lines.append([("No message could be read from the stego file (wrong key?), "
+                           "so the BER is n/a.", "err")])
         for sc in rpt["scenarios"]:
             lines.append([(sc["name"], "info")])
-            lines.append([("   CRC: ", "muted"), ("OK" if sc["crc_ok"] else "FAIL",
-                                                 "ok" if sc["crc_ok"] else "err")])
-            if sc["ber"] is None:
-                lines.append([("   BER: ", "muted"), ("n/a (no original message)", "muted")])
-            else:
+            if sc["ber"] is not None:
                 good = sc["ber"] < rpt["ber_target"]
                 lines.append([("   BER: ", "muted"), (f"{sc['ber'] * 100:.3f} %  ", "text"),
                               ("PASS" if good else "FAIL", "ok" if good else "err"),
@@ -973,17 +976,7 @@ class AttackPanel(TaskPanel):
         self.key = KeyRow(self, "3. Secret key")
         self.key.pack(fill="x", **pad)
 
-        msg_box = box(self)
-        msg_box.pack(fill="x", **pad)
-        head = ctk.CTkFrame(msg_box, fg_color="transparent")
-        head.pack(fill="x", padx=12, pady=(8, 0))
-        label(head, "4. Original message (optional, gives the BER)", anchor="w",
-              font=bold()).pack(side="left")
-        self.message = textbox(msg_box, height=48)
-        self.message.pack(fill="x", padx=12, pady=(4, 10))
-        limit_bytes(self.message, MAX_MSG_BYTES)
-
-        label(self, "5. Attack", anchor="w", font=bold()).pack(fill="x", padx=30, pady=(10, 4))
+        label(self, "4. Attack", anchor="w", font=bold()).pack(fill="x", padx=30, pady=(10, 4))
         self.picker = selector(self, ATTACKS, self._set_mode)
         self.picker.pack(fill="x", padx=18)
 
@@ -1007,33 +1000,29 @@ class AttackPanel(TaskPanel):
     def attacked_path(self):
         return self._attacked
 
-    def _message_text(self):
-        return self.message.get("1.0", "end").rstrip("\n")
-
     def _on_click(self):
         song, cover, key = self.song.get(), self.cover.get(), self.key.get()
-        text = self._message_text()
         if not song or not os.path.isfile(song):
             return self.status.notice("Choose an existing stego file.", "err")
         if cover and not os.path.isfile(cover):
             return self.status.notice("The cover song file does not exist.", "err")
         if not key:
             return self.status.notice("Enter the secret key.", "err")
-        if len(text.encode("utf-8")) > MAX_MSG_BYTES:
-            return self.status.notice(f"The message is longer than {MAX_MSG_BYTES} bytes.", "err")
         self.report = None
         self.report_btn.configure(state="disabled")
         mode = self.mode
-        self.run_task(lambda rep: run_attack(song, key, text, mode, cover, rep), "Starting...")
+        self.run_task(lambda rep: run_attack(song, key, mode, cover, rep), "Starting...")
 
     def on_success(self, result):
         self.report = result
         self._attacked = result["attacked_path"] or ""
         self.report_btn.configure(state="normal")
-        fails = sum(1 for sc in result["scenarios"] if not sc["crc_ok"])
-        self.status.success("Attack finished. "
-                            + ("The message survived every attack." if not fails else
-                               f"The checksum failed in {fails} of {len(result['scenarios'])} attacks."))
+        bers = [sc["ber"] for sc in result["scenarios"] if sc["ber"] is not None]
+        if bers:
+            self.status.success(f"Attack finished. Worst BER: {max(bers) * 100:.3f} %")
+        else:
+            self.status.success("Attack finished. No message could be read from the stego "
+                                "file, so there is no BER (wrong key?).")
         self.debug.show_attack(result)
 
     def _save_report(self):

@@ -12,17 +12,16 @@ embedding or decoding code, and the secret key is never written to the report.
     write_pdf(report, path)      -> path
 
 `report` is a plain dict (see gui.run_attack for how it is filled):
-    created, stego_name, cover_name, message,
+    created, stego_name, cover_name, message (read from the stego file),
     snr_db, snr_target, ber_target,
-    scenarios: [ {name, ber, errors, total, crc_ok, decoded_msg,
-                  sent_bits, got_bits, error_positions} ]
+    scenarios: [ {name, ber, errors, total, sent_bits, got_bits, error_positions} ]
 """
 import datetime
 import os
 
 import numpy as np
 
-COLS = 32          # bits per row in the bit-stream tables
+COLS = 48          # bits per block in the bit-stream tables
 GROUP = 8          # bits per visual group inside a row
 
 
@@ -87,13 +86,24 @@ def _fmt_snr(value):
 
 
 def _group(bits, wrong, start, end):
-    """One row of bits as '0101 ...' groups; wrong bits wrapped in red."""
+    """One row of bits as '0101 ...' groups; wrong bits wrapped in red.
+    Spaces are non-breaking so every row lines up exactly with the one above."""
     out = []
     for i in range(start, end):
         if i and (i - start) % GROUP == 0:
-            out.append(" ")
+            out.append("&nbsp;")
         ch = str(bits[i]) if i < len(bits) else "-"
         out.append(f'<font color="#d11a2a"><b>{ch}</b></font>' if i in wrong else ch)
+    return "".join(out)
+
+
+def _marks(wrong, start, end):
+    """A row of ^ under the wrong bits (still readable on a black and white print)."""
+    out = []
+    for i in range(start, end):
+        if i and (i - start) % GROUP == 0:
+            out.append("&nbsp;")
+        out.append('<font color="#d11a2a"><b>^</b></font>' if i in wrong else "&nbsp;")
     return "".join(out)
 
 
@@ -130,7 +140,7 @@ def write_pdf(report, path):
 
     info = [["Stego file", report.get("stego_name") or "-"],
             ["Cover song", report.get("cover_name") or "not provided"],
-            ["Original message", report.get("message") or "not provided"]]
+            ["Message in the stego file", _esc(report["message"]) if report.get("message") else "could not be read (wrong key?)"]]
     t = Table([[Paragraph(f"<b>{a}</b>", cell), Paragraph(str(b), cell)] for a, b in info],
               colWidths=[3.6 * cm, 13.8 * cm])
     t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), .4, line),
@@ -167,7 +177,7 @@ def write_pdf(report, path):
                            "(low-pass filter at 15 kHz and MP3 compression at 128 kbps). "
                            "BER = wrong bits / total bits.", body))
     story.append(Spacer(1, 6))
-    head = ["Attack", "BER", "Wrong bits", "CRC", "Result"]
+    head = ["Attack", "BER", "Wrong bits", "Result"]
     rows = [[Paragraph(f"<b>{h}</b>", cell) for h in head]]
     for sc in scenarios:
         ber = sc.get("ber")
@@ -175,19 +185,17 @@ def write_pdf(report, path):
             Paragraph(sc["name"], cell),
             Paragraph("n/a" if ber is None else f"{ber * 100:.3f} %", cell),
             Paragraph("n/a" if ber is None else f"{sc['errors']} / {sc['total']}", cell),
-            Paragraph("OK" if sc.get("crc_ok") else "FAIL", cell),
             status(ber < ber_target) if ber is not None else Paragraph("n/a", cell)])
-    t = Table(rows, colWidths=[5.6 * cm, 3 * cm, 3.6 * cm, 2.4 * cm, 2.8 * cm])
+    t = Table(rows, colWidths=[7.2 * cm, 3.4 * cm, 3.8 * cm, 3 * cm])
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
                            ("GRID", (0, 0), (-1, -1), .4, line),
                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
     story.append(t)
-    story.append(Paragraph(f"Pass mark: BER below {ber_target * 100:g} %. "
-                           "CRC says whether the decoded message passed its checksum.", small))
-    for sc in scenarios:
-        if sc.get("crc_ok"):
-            story.append(Paragraph(f"{sc['name']}: decoded message "
-                                   f"&quot;{_esc(sc.get('decoded_msg', ''))}&quot;", small))
+    story.append(Paragraph(f"Pass mark: BER below {ber_target * 100:g} %.", small))
+    if not report.get("message"):
+        story.append(Paragraph("No message could be read from the clean stego file with "
+                               "this key, so there is no reference to measure the BER "
+                               "against.", small))
 
     # ---- bit streams ------------------------------------------------------------
     with_bits = [sc for sc in scenarios if sc.get("sent_bits") is not None]
@@ -198,9 +206,11 @@ def write_pdf(report, path):
                                "could not be compared.", body))
     else:
         story.append(Paragraph(
-            f"Each row holds {COLS} bits, in groups of {GROUP}. Wrong decoded bits are shown "
-            "in <font color='#d11a2a'><b>red</b></font>; rows with errors are shaded. "
-            "The first column is the index of the row's first bit (counting from 0).", body))
+            f"Every block holds {COLS} bits in groups of {GROUP}: the original bits on top, the "
+            "decoded bits directly under them, so each bit sits right below its partner. Wrong "
+            "decoded bits are <font color='#d11a2a'><b>red</b></font>, marked with ^ underneath, "
+            "and the block is shaded. The first column is the index of the block's first bit "
+            "(counting from 0).", body))
     for sc in with_bits:
         sent, got = sc["sent_bits"], sc["got_bits"]
         wrong = set(sc.get("error_positions", []))
@@ -216,23 +226,33 @@ def write_pdf(report, path):
             text = ", ".join(map(str, shown[:80])) + (" ..." if len(shown) > 80 else "")
             block.append(Paragraph(f"Wrong bit positions: {text}", small))
         story.append(KeepTogether(block))
-        head = [Paragraph(f"<b>{h}</b>", cell) for h in ("Bit #", "Original", "Decoded", "Errors")]
-        rows, shade = [head], []
-        for r, start in enumerate(range(0, n, COLS), start=1):
+        head = [Paragraph(f"<b>{h}</b>", cell) for h in ("Bit #", "", "Bits", "Wrong bit positions")]
+        rows, style, r = [head], [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                                  ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+                                  ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+                                  ("LINEBELOW", (0, 0), (-1, 0), .5, line)], 1
+        for start in range(0, n, COLS):
             end = min(start + COLS, n)
             bad = sorted(i for i in wrong if start <= i < end)
-            rows.append([Paragraph(str(start), mono),
-                         Paragraph(_group(sent, set(), start, end), mono),
-                         Paragraph(_group(got, wrong, start, end), mono),
-                         Paragraph(", ".join(map(str, bad)) if bad else "-", mono)])
+            block_rows = [
+                [Paragraph(str(start), mono), Paragraph("Original", mono),
+                 Paragraph(_group(sent, set(), start, end), mono), ""],
+                ["", Paragraph("Decoded", mono),
+                 Paragraph(_group(got, wrong, start, end), mono), ""]]
             if bad:
-                shade.append(("BACKGROUND", (0, r), (-1, r), colors.HexColor("#fde7e9")))
-        t = Table(rows, colWidths=[1.6 * cm, 6.1 * cm, 6.1 * cm, 3.6 * cm], repeatRows=1)
-        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
-                               ("GRID", (0, 0), (-1, -1), .3, line),
-                               ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                               ("TOPPADDING", (0, 0), (-1, -1), 2),
-                               ("BOTTOMPADDING", (0, 0), (-1, -1), 2)] + shade))
+                block_rows.append(["", "", Paragraph(_marks(wrong, start, end), mono), ""])
+                block_rows[0][3] = Paragraph(", ".join(map(str, bad)), mono)
+            rows += block_rows
+            last = r + len(block_rows) - 1
+            style += [("SPAN", (0, r), (0, last)), ("SPAN", (3, r), (3, last)),
+                      ("VALIGN", (0, r), (0, last), "TOP"), ("VALIGN", (3, r), (3, last), "TOP"),
+                      ("LINEBELOW", (0, last), (-1, last), .3, line)]
+            if bad:
+                style.append(("BACKGROUND", (0, r), (-1, last), colors.HexColor("#fde7e9")))
+            r = last + 1
+        t = Table(rows, colWidths=[1.4 * cm, 1.8 * cm, 9.4 * cm, 4.8 * cm], repeatRows=1)
+        t.setStyle(TableStyle(style))
         story += [t, Spacer(1, 8)]
 
     doc.build(story)
