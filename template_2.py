@@ -4,9 +4,7 @@ modern_gui.py - light/dark redesign of gui.py. Keep next to gui.py and run:
 All processing, validation, threading and drag and drop still come from gui.py.
 """
 from tkinter import font as tkfont
-
 import customtkinter as ctk
-
 import gui
 # ------------------------------------------------------------ design tokens
 def _theme(shell, bg, card, tile, field, border, text, muted, ink, ink_hover,
