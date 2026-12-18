@@ -17,7 +17,7 @@ class Constants:
         self._LFSR_bits = lfsr_bits
         self._LFSR_taps = lfsr_taps
         self._bit_to_chip = {1: +1, 0: -1}
-        self._target_snr = int(target_snr) + 0.2
+        self._target_snr = int(target_snr)
         self._key = key
 
     #   <<<<<<<<<<      Getters     >>>>>>>>>

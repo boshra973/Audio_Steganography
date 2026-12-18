@@ -101,7 +101,7 @@ elif sys.platform == "darwin":
 else:
     MONO_FAMILY = "DejaVu Sans Mono"
 
-dnd_active = False   # set to True once the drag-and-drop library loads
+dnd_active = True   # set to True once the drag-and-drop library loads
 
 
 def themed(widget, **roles):
@@ -241,9 +241,13 @@ def run_attack(stego_path, key, original_msg, attack, cover_path, rep):
 
     sent_bits = None
     if original_msg:
-        sent_bits = enc.BitEncoder(
-            consts.max_payload_size_in_bytes, consts.max_header_size_in_bytes
-        ).encode_message(original_msg)
+        newEnc = enc.BitEncoder(
+            consts.max_payload_size_in_bytes,
+            consts.max_header_size_in_bytes
+        )
+
+        bipolar_og_msg = newEnc.encode_message(original_msg)
+        sent_bits = newEnc.binary_msg_bits_stream
 
     channel = ac.AttackChannel(wav.sampling_freq)
     todo = SCENARIOS[attack]

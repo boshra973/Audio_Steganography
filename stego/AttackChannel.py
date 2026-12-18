@@ -1,4 +1,4 @@
-import os
+import os, sys
 import shutil
 import subprocess
 import tempfile
@@ -6,6 +6,19 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt
 
+def get_ffmpeg():
+    """Return the correct path to ffmpeg (bundled or system)."""
+    if getattr(sys, 'frozen', False):
+        # Running inside PyInstaller bundle
+        base_path = sys._MEIPASS
+        ffmpeg = os.path.join(base_path, "ffmpeg")
+        if os.path.exists(ffmpeg):
+            return ffmpeg
+
+    # Fallback: try system PATH
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        return system_ffmpeg
 
 class AttackChannel():
     def __init__(self, sampling_freq, mp3_bitrate="128k", cut_off_freq=15000, lpf_order=8):
@@ -22,30 +35,40 @@ class AttackChannel():
         return sosfiltfilt(sos, audio, axis=0)
 
     def mp3_round_trip(self, audio):
-        if shutil.which("ffmpeg") is None:
-            raise RuntimeError("ffmpeg not found")
+        ffmpeg = get_ffmpeg() # get the ffmpeg path
 
         og_length = len(audio)
         channels = 1 if audio.ndim == 1 else audio.shape[1]
 
         with tempfile.TemporaryDirectory() as tmp:
-            wav_in   = os.path.join(tmp, "in.wav")
+            wav_in = os.path.join(tmp, "in.wav")
             mp3_file = os.path.join(tmp, "temp.mp3")
-            wav_out  = os.path.join(tmp, "out.wav")
+            wav_out = os.path.join(tmp, "out.wav")
 
             sf.write(wav_in, audio, self._fs, subtype="PCM_16")
 
-            #WAV to MP3
+            # WAV to MP3
             subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", wav_in, "-codec:a", "libmp3lame", "-b:a", self._bitrate, mp3_file],
-            check=True)
+                [ffmpeg, "-y", "-loglevel", "error",
+                 "-i", wav_in,
+                 "-codec:a", "libmp3lame",
+                 "-b:a", self._bitrate,
+                 mp3_file],
+                check=True
+            )
 
-            #MP3 to WAV
+            # MP3 to WAV
             subprocess.run(
-                ["ffmpeg","-y", "-loglevel", "error", "-i", mp3_file, "-ar", str(self._fs), "-ac",str(channels), wav_out],
-            check=True)
+                [ffmpeg, "-y", "-loglevel", "error",
+                 "-i", mp3_file,
+                 "-ar", str(self._fs),
+                 "-ac", str(channels),
+                 wav_out],
+                check=True
+            )
 
             decoded, _ = sf.read(wav_out)
+
         return self._fix_length(decoded, og_length)
 
     @staticmethod

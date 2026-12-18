@@ -165,7 +165,6 @@ def main():
 
         if inner_choice.lower() == 'y':
             print_header()
-            print("Success:")
             print(f"Decoded Message is: '{myDecoder.msg}'")
             print("\nDebugging Info:\n")
             print(f"Message Bytes: {myDecoder.msg_stream}\n")
@@ -234,9 +233,9 @@ def main():
             )
 
             bipolar_og_msg = newEnc.encode_message(original_msg)
-            binary_og_msg = newEnc.binary_msg_bits_stream
-            ber, errors = ac.AttackChannel.calculate_ber(binary_og_msg, myDecoder._correlate())
-            print(f"BER = {ber:.4f}  ({errors} wrong bits out of {len(binary_og_msg)})")
+
+            ber, errors = ac.AttackChannel.calculate_ber(newEnc.binary_msg_bits_stream, myDecoder._correlate())
+            print(f"BER = {ber:.4f}  ({errors} wrong bits out of {len(newEnc.binary_msg_bits_stream)})")
 
 if __name__ == "__main__":
     main()
