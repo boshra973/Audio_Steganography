@@ -41,7 +41,9 @@ class Embedder:
             p_k = self._chips[start:end]
             h_k = np.mean(m_k * p_k)
             b_k = self._bits[segment]
-            alpha[segment] = max(m - b_k * h_k, 0)
+            bh = b_k * h_k
+            a = max(m - bh, 0)
+            alpha[segment] = a / 0.7 if bh < 0 else a
         return alpha
 
     def _calculate_snr(self, alpha):
