@@ -15,6 +15,7 @@ from tkinter import font as tkfont
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
+
 import gui
 
 # ------------------------------------------------------------ design tokens

@@ -5,6 +5,8 @@ import stego.spreader as sp
 import stego.Embedder as em
 import stego.Constants as pm
 import stego.wavio as wv
+import stego.AttackChannel as ac
+import soundfile as sf
 
 RED = '\033[31m'
 GREEN = '\033[32m'
@@ -27,19 +29,24 @@ def main():
     while True:
         print_header()
         choice = input(
-            "Choose what you need to do: (1/2)\n\t1.\tEncrypt a message to a song.\n\t2.\tDecrypt a message from a song.\n>> "
+            "Choose what you need to do: (1/2/3)\n\t1.\tEncrypt a message to a song.\n\t2.\tDecrypt a message from a song.\n\t3.\tAttack a stego song (LPF / MP3) and measure BER.\n>> "
         )
-        if choice == '1' or choice == '2':
+        if choice in ('1', '2', '3'):
             break
 
-    myConstants = pm.Constants(128, 32, (32, 22, 2, 1), 35, "secret key")
+    while True:
+        print_header()
+        secret_key = input("Enter the shared secret key: (must be the same for encoding and decoding)\n>> ")
+        if secret_key != "":
+            break
 
+    myConstants = pm.Constants(128, 32, (32, 22, 2, 1), 35, secret_key)
     read_failed = 0
     while True:
         print_header()
         if read_failed:
             print(f"{RED}Invalid path: {path_to_song}\nTry again{RESET}")
-        path_to_song = input("Enter the path to read the song: (Must be 16 PCM wav)\n>> ")
+        path_to_song = input("Enter the path to read the song: (Must be 16 PCM wav)\n(For option 3: the STEGO song)\n>> ")
         path_to_song = path_to_song.strip()
         if len(path_to_song) >= 2 and path_to_song[0] == path_to_song[-1] and path_to_song[0] in "\"'":
             path_to_song = path_to_song[1:-1]
@@ -135,9 +142,10 @@ def main():
         )
         last_response = ""
         if myDecoder.decode() == -1:
-            print(f"{RED}Failure:{RESET}")
-            print(f"Decoded Message is: '{myDecoder.msg}'")
-            last_response = f"{RED}Failure:{RESET}" + '\n' + f"Decoded Message is: '{myDecoder.msg}'"
+            print(
+                f"{RED}Failure: wrong key or damaged audio. The message cannot be trusted.{RESET}"
+            )
+            last_response = f"{RED}Failure: wrong key or damaged audio. The message cannot be trusted.{RESET}"
         else:
             print_header()
             print(f"{GREEN}Success:{RESET}")
@@ -161,6 +169,68 @@ def main():
             print("\nDebugging Info:\n")
             print(f"Message Bytes: {myDecoder.msg_stream}\n")
             print(f"Decoder's FCS: {myDecoder.calculated_fcs}")
+
+    elif choice == '3':
+        ## Attack Channel Logic
+        print_header()
+        original_msg = input("Enter the ORIGINAL secret message (used to calculate BER, leave empty to skip):\n>> ")
+
+        while True:
+            print_header()
+            attack_choice = input("Choose the attack: (1/2/3)\n\t1.\tLow-pass filter 15 kHz\n\t2.\tMP3 128 kbps\n\t3.\tBoth\n>> ")
+            if attack_choice in ('1', '2', '3'):
+                break
+
+        channel = ac.AttackChannel(myWavIO.sampling_freq)
+        attacked_song = channel.attack(
+            myWavIO.song,
+            use_lpf=attack_choice in ('1', '3'),
+            use_mp3=attack_choice in ('2', '3')
+        )
+
+        write_failed = 0
+        while True:
+            print_header()
+            if write_failed:
+                print(f"{RED}Invalid path: {output_path}\nTry again{RESET}")
+            output_path = input('Enter the path and the name to save the attacked song: (e.g., "./folder/attacked.wav")\n>> ')
+            output_path = output_path.strip()
+            if len(output_path) >= 2 and output_path[0] == output_path[-1] and output_path[0] in "\"'":
+                output_path = output_path[1:-1]
+            try:
+                myWavIO.write_song(attacked_song, output_path)
+                break
+            except:
+                write_failed = 1
+
+        # read the attacked file back from disk (what a receiver would really get)
+        attacked_from_disk, _ = sf.read(output_path)
+
+        myDecoder = dec.Decoder(
+            attacked_from_disk,
+            myWavIO.chips_per_segment,
+            myWavIO.segments_count,
+            myWavIO.final_song_length,
+            pn_sequence,
+            myConstants.max_payload_size_in_bytes + myConstants.max_header_size_in_bytes
+        )
+        status = myDecoder.decode()
+
+        print_header()
+        print(f"{GREEN}Attacked song saved.{RESET}")
+        if status == -1:
+            print(f"{RED}CRC check: FAIL (wrong key or damaged audio){RESET}")
+        else:
+            print(f"{GREEN}CRC check: OK{RESET}")
+            print(f"Decoded Message is: '{BLUE}{myDecoder.msg}{RESET}'")
+
+        if original_msg != "":
+            sent_bits = enc.BitEncoder(
+                myConstants.max_payload_size_in_bytes,
+                myConstants.max_header_size_in_bytes
+            ).encode_message(original_msg)
+            ber, errors = ac.AttackChannel.calculate_ber(sent_bits, myDecoder._correlate())
+            print(f"BER = {ber:.4f}  ({errors} wrong bits out of {len(sent_bits)})")
 
 if __name__ == "__main__":
     main()

@@ -8,7 +8,6 @@ from tkinter import font as tkfont
 import customtkinter as ctk
 
 import gui
-
 # ------------------------------------------------------------ design tokens
 def _theme(shell, bg, card, tile, field, border, text, muted, ink, ink_hover,
            on_ink, ok, err):

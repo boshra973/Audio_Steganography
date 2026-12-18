@@ -23,8 +23,9 @@ class ChipsGenerator:
     # create bits_stream from all discarded bits
     def _get_lfsr_bits_stream(self, length, initial_state):
         bits_stream = []
+        curr_state = initial_state
         for i in range(int(length)):
-            bit, curr_state = self._shift_lfsr_one_step(initial_state)
+            bit, curr_state = self._shift_lfsr_one_step(curr_state)
             bits_stream.append(bit)
         return bits_stream
 
@@ -54,5 +55,8 @@ class ChipsGenerator:
 
             for char in key:
                 seed = (seed * prime + ord(char)) % size_limit
+
+            if seed == 0:
+                seed = 1
 
             return seed
