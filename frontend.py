@@ -1,10 +1,10 @@
 """
 template_1.py - Accordio-style skin with a moving background. Needs Pillow.
-Keep it next to gui.py, report.py and app.py's `stego` package, then run:
+Keep it next to backend.py, report.py and app.py's `stego` package, then run:
     python template_1.py
 
 Pages: Hide and Reveal (amber, drifting bits) and Attack lab (red, dripping blood). All processing,
-validation, threading, drag and drop and the PDF report come from gui.py and
+validation, threading, drag and drop and the PDF report come from backend.py and
 report.py; this file is only the skin, the player and the animated background.
 """
 import os
@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 
-import gui
+import backend
 
 # ------------------------------------------------------------ design tokens
 BASE = {
@@ -65,12 +65,12 @@ CARD_R, FIELD_R = 18, 8
 FONTS = ("Inter", "SF Pro Text", "Segoe UI", "Helvetica Neue", "DejaVu Sans")
 TEMP_STEGO = os.path.join(tempfile.gettempdir(), "enigma_stego.wav")   # "Hide" output
 
-gui.THEMES.clear()
-gui.THEMES.update(THEMES)
-gui.DEFAULT_THEME = "Dark0"
-gui.T.clear()
-gui.T.update(THEMES["Dark0"])
-T, themed = gui.T, gui.themed
+backend.THEMES.clear()
+backend.THEMES.update(THEMES)
+backend.DEFAULT_THEME = "Dark0"
+backend.T.clear()
+backend.T.update(THEMES["Dark0"])
+T, themed = backend.T, backend.themed
 
 
 class _Actor:
@@ -238,7 +238,7 @@ class Backdrop(tk.Canvas):
             self.coords(a.item, a.x, a.y)
         for pane in self.panes:
             pane.sync()
-        self.after(self.FRAME_MS * (2 if gui.BUSY[0] else 1), self._tick)
+        self.after(self.FRAME_MS * (2 if backend.BUSY[0] else 1), self._tick)
 
 
 def logo(colour, size=256):
@@ -359,7 +359,7 @@ def button(master, text, command, height=36, **kw):
 
 
 def primary_button(master, text, command):
-    return themed(button(master, text, command, height=44, font=gui.bold(14)),
+    return themed(button(master, text, command, height=44, font=backend.bold(14)),
                   fg_color="accent", hover_color="accent_hover",
                   text_color="accent_text")
 
@@ -373,13 +373,13 @@ def card(master, **kw):
                   fg_color="card", border_color="rim")
 
 
-class FileRow(gui.FileRow):
+class FileRow(backend.FileRow):
     def _paint(self):                       # outline appears only on drag hover
         self.configure(border_width=1,
                        border_color=T["brand"] if self._hot else T["card"])
 
 
-class Progress(gui.StatusArea):
+class Progress(backend.StatusArea):
     """StatusArea with a rounded progress bar; same states and animation."""
 
     def __init__(self, master):
@@ -404,9 +404,9 @@ class Progress(gui.StatusArea):
         self.percent.configure(text=f"{fraction:.0%}", text_color=T["muted"])
 
 
-gui.entry, gui.textbox, gui.box = entry, textbox, box
-gui.secondary_button, gui.primary_button = button, primary_button
-gui.FileRow, gui.StatusArea = FileRow, Progress
+backend.entry, backend.textbox, backend.box = entry, textbox, box
+backend.secondary_button, backend.primary_button = button, primary_button
+backend.FileRow, backend.StatusArea = FileRow, Progress
 
 
 # ------------------------------------------------------------ frosted glass
@@ -514,7 +514,7 @@ class SlideSwitch(tk.Canvas):
         self.bind("<B1-Motion>", self._drag)
         self.bind("<ButtonRelease-1>", self._click)
         self.bind("<Configure>", lambda _e: self.paint())
-        gui._hooks.append(self.paint)
+        backend._hooks.append(self.paint)
 
     def _pill(self, w, h, fill, rim):
         key = (round(w), round(h), fill, rim)
@@ -588,14 +588,14 @@ class SlideSwitch(tk.Canvas):
 
 # ------------------------------------------------------------ attack picker
 def selector(master, items, command):
-    """Same job as gui.selector, with the sliding switch. Starts on the last item."""
+    """Same job as backend.selector, with the sliding switch. Starts on the last item."""
     sw = SlideSwitch(master, items, command, width=420, height=36)
     sw.index = len(items) - 1
     sw.x = float(sw.index)
     return sw
 
 
-gui.selector = selector
+backend.selector = selector
 
 
 # ------------------------------------------------------------ audio player
@@ -612,25 +612,25 @@ class Player(ctk.CTkFrame):
         self.stream = self.data = self.loaded = None
         self.pos, self.frame, self.rate, self.resume = 0, 4, 44100, 0.0
         self._busy = False
-        gui.label(self, "Player", font=gui.bold(16)).pack(anchor="w", padx=16, pady=(12, 4))
+        backend.label(self, "Player", font=backend.bold(16)).pack(anchor="w", padx=16, pady=(12, 4))
         self.tabs = ctk.CTkFrame(self, fg_color="transparent", height=1)
         self.tabs.pack(fill="x", padx=12)
         self.switch = SlideSwitch(self.tabs, [(n, n) for n in ("Original", "With message")],
                                   self._pick, width=280, height=34)
-        self.info = gui.label(self, "", role="muted", wraplength=290)
+        self.info = backend.label(self, "", role="muted", wraplength=290)
         self.info.pack(fill="x", padx=16, pady=4)
         self.slider = themed(ctk.CTkSlider(self, from_=0, to=1, command=self._seek),
                              fg_color="border", progress_color="brand",
                              button_color="brand", button_hover_color="accent_hover")
         self.slider.pack(fill="x", padx=12)
-        self.clock = gui.label(self, "0:00 / 0:00", role="muted")
+        self.clock = backend.label(self, "0:00 / 0:00", role="muted")
         self.clock.pack()
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", padx=12, pady=(2, 12))
         row.columnconfigure((0, 2), weight=1, uniform="side")
         vol = ctk.CTkFrame(row, fg_color="transparent")
         vol.grid(row=0, column=0, sticky="w")
-        gui.label(vol, "Vol", role="muted").pack(side="left", padx=(4, 4))
+        backend.label(vol, "Vol", role="muted").pack(side="left", padx=(4, 4))
         self.vol = themed(ctk.CTkSlider(vol, from_=0, to=1, width=72, command=self._volume),
                           fg_color="border", progress_color="brand",
                           button_color="brand", button_hover_color="accent_hover")
@@ -737,7 +737,7 @@ class Player(ctk.CTkFrame):
         target = filedialog.asksaveasfilename(
             parent=self.winfo_toplevel(), defaultextension=".wav",
             filetypes=[("WAV audio", "*.wav")], initialfile=name)
-        gui.refresh_drops()                        # native dialogs can break drag and drop
+        backend.refresh_drops()                        # native dialogs can break drag and drop
         if not target:
             return
         target = os.path.normpath(target)
@@ -820,7 +820,7 @@ class Player(ctk.CTkFrame):
 
 
 # ------------------------------------------------------------ panels
-class EmbedPanel(gui.EmbedPanel):
+class EmbedPanel(backend.EmbedPanel):
     """The output is written to a temporary file; "Save as" next to the player
     keeps a copy wherever the user wants, so there is no output path to type."""
 
@@ -842,14 +842,14 @@ class EmbedPanel(gui.EmbedPanel):
 
 
 # ------------------------------------------------------------ window
-class ModernApp(gui.App):
+class ModernApp(backend.App):
     TITLES = ("Hide a message", "Reveal a message", "Attack the stego file")
     SUBTITLES = ("Choose a song, write your message and protect it with a key.",
                  "Open a stego file and enter the key to read its message.",
                  "Filter and compress it, then see what survives.")
 
     def __init__(self):
-        super(gui.App, self).__init__()       # window + drag-and-drop setup
+        super(backend.App, self).__init__()       # window + drag-and-drop setup
         installed = set(tkfont.families(self))
         family = next((f for f in FONTS if f in installed), "TkDefaultFont")
         ctk.ThemeManager.theme["CTkFont"]["family"] = family
@@ -882,7 +882,7 @@ class ModernApp(gui.App):
         self.brand.bind("<Button-1>", lambda _e: self._show_team(), add="+")
         self._team_busy = self.team_open = False
         self.bind("<Escape>", lambda _e: self._hide_team())
-        gui._hooks.append(self._paint_logo)
+        backend._hooks.append(self._paint_logo)
         self._paint_logo()
         self.modes = SlideSwitch(bar, [("Light", "☀"), ("Dark", "☾")],
                                  self._on_theme, width=92)
@@ -900,19 +900,19 @@ class ModernApp(gui.App):
         self.bottom = Glass(self.stack, self.rain, 10)
         self.bottom.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 16))
 
-        self.debug = gui.DebugPanel(self)
+        self.debug = backend.DebugPanel(self)
         self.debug.grid(row=2, column=2, sticky="nsew", padx=(8, 0), pady=(0, 20))
         self.debug.configure(corner_radius=CARD_R, border_width=1)
         themed(self.debug, border_color="rim")
         for child in self.debug.winfo_children():
             if isinstance(child, ctk.CTkLabel):
-                child.configure(text="Run details", font=gui.bold(16))
+                child.configure(text="Run details", font=backend.bold(16))
 
         self.player = Player(self)
         self.player.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(0, 14))
         self.embed_panel = EmbedPanel(self.stack, self.debug)
-        self.decode_panel = gui.DecodePanel(self.stack, self.debug)
-        self.attack_panel = gui.AttackPanel(self.stack, self.debug)
+        self.decode_panel = backend.DecodePanel(self.stack, self.debug)
+        self.attack_panel = backend.AttackPanel(self.stack, self.debug)
         self.panels = dict(zip(self.TAB_NAMES,
                                (self.embed_panel, self.decode_panel, self.attack_panel)))
         for panel in self.panels.values():
@@ -920,11 +920,11 @@ class ModernApp(gui.App):
             key = panel.key
             key.configure(border_width=1)
             themed(key, border_color="card")
-            gui.enable_drop(panel, panel.song._on_drop,
+            backend.enable_drop(panel, panel.song._on_drop,
                             panel.song._drag_enter, panel.song._drag_leave)
 
         for target in (self.player, self.debug):     # drop here too
-            gui.enable_drop(target, lambda d: self.panels[self.current].song._on_drop(d))
+            backend.enable_drop(target, lambda d: self.panels[self.current].song._on_drop(d))
 
         for panel in self.panels.values():
             panel.status.msg.configure(wraplength=420)
@@ -934,7 +934,7 @@ class ModernApp(gui.App):
 
         self.mode = "Dark"
         self.current = self.TAB_NAMES[0]
-        gui._hooks.append(self._paint_chrome)
+        backend._hooks.append(self._paint_chrome)
         self._show(self.current)
 
     def _paint_logo(self):                     # follows the page accent
@@ -963,7 +963,7 @@ class ModernApp(gui.App):
 
     PARAGRAPH = ("This project was completed as part of the Digital Signal Processing "
                  "course at the Faculty of Computer and Information Sciences (FCIS), "
-                 "under the supervision of Dr. Mervat Alkutt and the guidance of "
+                 "under the supervision of Dr. Mervat Alkutt and the backenddance of "
                  "Teaching Assistant Ahmed Darweesh.")
 
     def _build_team(self):
@@ -999,7 +999,7 @@ class ModernApp(gui.App):
         # ).pack(padx=32)
 
         primary_button(panel, "Back", self._hide_team).pack(pady=(18, 24), padx=60, fill="x")
-        gui._hooks.append(self._paint_team_logo)
+        backend._hooks.append(self._paint_team_logo)
         self._paint_team_logo()
 
     def _paint_team_logo(self):
@@ -1077,7 +1077,7 @@ class ModernApp(gui.App):
                 os.remove(path)
             except OSError:
                 pass
-        shutil.rmtree(gui.WORK_DIR, ignore_errors=True)
+        shutil.rmtree(backend.WORK_DIR, ignore_errors=True)
         self.destroy()
 
     def _show(self, name):
@@ -1107,7 +1107,7 @@ class ModernApp(gui.App):
 
     def _retint(self):
         page = self.TAB_NAMES.index(self.current)
-        gui.apply_theme(f"{self.mode}{page}")
+        backend.apply_theme(f"{self.mode}{page}")
         self.rain.restyle("blood" if page == 2 else "bits")
 
     def _paint_chrome(self):

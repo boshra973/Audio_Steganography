@@ -1,11 +1,11 @@
 """
-modern_gui.py - light/dark redesign of gui.py. Keep next to gui.py and run:
-    python modern_gui.py
-All processing, validation, threading and drag and drop still come from gui.py.
+modern_backend.py - light/dark redesign of backend.py. Keep next to backend.py and run:
+    python modern_backend.py
+All processing, validation, threading and drag and drop still come from backend.py.
 """
 from tkinter import font as tkfont
 import customtkinter as ctk
-import gui
+import backend
 # ------------------------------------------------------------ design tokens
 def _theme(shell, bg, card, tile, field, border, text, muted, ink, ink_hover,
            on_ink, ok, err):
@@ -26,12 +26,12 @@ THEMES = {
 CARD_R, FIELD_R = 20, 10
 FONTS = ("Inter", "Segoe UI", "SF Pro Text", "Helvetica Neue", "DejaVu Sans")
 
-gui.THEMES.clear()
-gui.THEMES.update(THEMES)
-gui.DEFAULT_THEME = "Light"
-gui.T.clear()
-gui.T.update(THEMES["Light"])
-T, themed = gui.T, gui.themed
+backend.THEMES.clear()
+backend.THEMES.update(THEMES)
+backend.DEFAULT_THEME = "Light"
+backend.T.clear()
+backend.T.update(THEMES["Light"])
+T, themed = backend.T, backend.themed
 
 
 # ------------------------------------------------------------ components
@@ -60,7 +60,7 @@ def pill(master, text, command, height=36, **kw):
 
 
 def primary_button(master, text, command):
-    return themed(pill(master, text, command, height=44, font=gui.bold(14)),
+    return themed(pill(master, text, command, height=44, font=backend.bold(14)),
                   fg_color="accent", hover_color="accent_hover",
                   text_color="accent_text")
 
@@ -73,13 +73,13 @@ def card(master, **kw):
     return themed(ctk.CTkFrame(master, corner_radius=CARD_R, **kw), fg_color="card")
 
 
-class FileRow(gui.FileRow):
+class FileRow(backend.FileRow):
     def _paint(self):                       # outline appears only on drag hover
         self.configure(border_width=1,
                        border_color=T["brand"] if self._hot else T["card"])
 
 
-class Progress(gui.StatusArea):
+class Progress(backend.StatusArea):
     """StatusArea with a rounded progress bar; same states and animation."""
 
     def __init__(self, master):
@@ -104,19 +104,19 @@ class Progress(gui.StatusArea):
         self.percent.configure(text=f"{fraction:.0%}", text_color=T["muted"])
 
 
-gui.entry, gui.textbox, gui.box = entry, textbox, box
-gui.secondary_button, gui.primary_button = pill, primary_button
-gui.FileRow, gui.StatusArea = FileRow, Progress
+backend.entry, backend.textbox, backend.box = entry, textbox, box
+backend.secondary_button, backend.primary_button = pill, primary_button
+backend.FileRow, backend.StatusArea = FileRow, Progress
 
 
 # ------------------------------------------------------------ window
-class ModernApp(gui.App):
+class ModernApp(backend.App):
     TITLES = ("Hide a message", "Reveal a message")
     SUBTITLES = ("Choose a song, write your message and protect it with a key.",
                  "Open a stego file and enter the key to read its message.")
 
     def __init__(self):
-        super(gui.App, self).__init__()       # window + drag-and-drop setup
+        super(backend.App, self).__init__()       # window + drag-and-drop setup
         installed = set(tkfont.families(self))
         family = next((f for f in FONTS if f in installed), "TkDefaultFont")
         ctk.ThemeManager.theme["CTkFont"]["family"] = family
@@ -139,7 +139,7 @@ class ModernApp(gui.App):
         brand.grid(row=0, column=0, sticky="w")
         themed(ctk.CTkLabel(brand, text="●", font=ctk.CTkFont(size=22)),
                text_color="brand").pack(side="left", padx=(14, 6), pady=6)
-        gui.label(brand, "Stego", font=gui.bold(15)).pack(side="left", padx=(0, 18))
+        backend.label(brand, "Stego", font=backend.bold(15)).pack(side="left", padx=(0, 18))
 
         nav = card(bar)
         nav.grid(row=0, column=1)
@@ -162,9 +162,9 @@ class ModernApp(gui.App):
 
         head = ctk.CTkFrame(shell, fg_color="transparent")
         head.grid(row=1, column=0, columnspan=2, sticky="w", padx=24, pady=(6, 10))
-        self.heading = gui.label(head, "", font=ctk.CTkFont(size=30, weight="bold"))
+        self.heading = backend.label(head, "", font=ctk.CTkFont(size=30, weight="bold"))
         self.heading.pack(anchor="w")
-        self.sub = gui.label(head, "", role="muted")
+        self.sub = backend.label(head, "", role="muted")
         self.sub.pack(anchor="w")
 
         self.stack = card(shell)
@@ -172,15 +172,15 @@ class ModernApp(gui.App):
         self.stack.columnconfigure(0, weight=1)
         self.stack.rowconfigure(0, weight=1)
 
-        self.debug = gui.DebugPanel(shell)
+        self.debug = backend.DebugPanel(shell)
         self.debug.grid(row=2, column=1, sticky="nsew", padx=(8, 20), pady=(0, 20))
         self.debug.configure(corner_radius=CARD_R, border_width=0)
         for child in self.debug.winfo_children():
             if isinstance(child, ctk.CTkLabel):
-                child.configure(text="Run details", font=gui.bold(16))
+                child.configure(text="Run details", font=backend.bold(16))
 
-        self.embed_panel = gui.EmbedPanel(self.stack, self.debug)
-        self.decode_panel = gui.DecodePanel(self.stack, self.debug)
+        self.embed_panel = backend.EmbedPanel(self.stack, self.debug)
+        self.decode_panel = backend.DecodePanel(self.stack, self.debug)
         self.panels = dict(zip(self.TAB_NAMES,
                                (self.embed_panel, self.decode_panel)))
         for panel in self.panels.values():
@@ -188,12 +188,12 @@ class ModernApp(gui.App):
             key = panel.key
             key.configure(border_width=1)
             themed(key, border_color="card")
-            gui.enable_drop(panel, panel.song._on_drop,
+            backend.enable_drop(panel, panel.song._on_drop,
                             panel.song._drag_enter, panel.song._drag_leave)
 
         self.mode = "Light"
         self.current = self.TAB_NAMES[0]
-        gui._hooks.append(self._paint_chrome)
+        backend._hooks.append(self._paint_chrome)
         self._show(self.current)
 
     def _show(self, name):
@@ -207,7 +207,7 @@ class ModernApp(gui.App):
     def _on_theme(self, mode):
         self.mode = mode
         ctk.set_appearance_mode(mode.lower())
-        gui.apply_theme(mode)
+        backend.apply_theme(mode)
 
     def _paint_chrome(self):
         for group, active in ((self.nav, self.current), (self.modes, self.mode)):
