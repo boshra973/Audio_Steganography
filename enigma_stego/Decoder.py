@@ -3,19 +3,19 @@ import binascii
 
 class Decoder:
 
-    def __init__(self, stego_song, chips_per_segment ,segments_count, final_song_length , chips, msg_size ):
+    def __init__(self, stego_song, chips_per_segment, segments_count, final_song_length, chips, msg_size):
         self._msg_stream = None
+        self._stego_fcs = None
+        self._calculated_fcs = None
+        self._msg = None
+        self._chips = chips
+        self._msg_size = int(msg_size)
         self._stego_song_l = stego_song[:,0]
         self._stego_song_r = stego_song[:,1]
         self._chips_per_segment = int(chips_per_segment)
         self._segments_count = int(segments_count)
         self._final_song_length = int(final_song_length)
         self._blocks =np.mean((self._stego_song_l, self._stego_song_r), axis=0)[:self._final_song_length].reshape(self._segments_count, self._chips_per_segment)
-        self._stego_fcs = None
-        self._calculated_fcs = None
-        self._msg = None
-        self._chips = chips
-        self._msg_size = int(msg_size)
 
     def _correlate(self):
         totals = []
