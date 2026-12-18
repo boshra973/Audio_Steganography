@@ -98,7 +98,7 @@ class Backdrop(tk.Canvas):
         super().__init__(master, highlightthickness=0, bd=0)
         self.mode, self.size, self.w, self.h = "bits", None, 1000, 740
         self.drops, self.panes, self.cache, self._job = [], [], {}, None
-        self.frame = 0
+        self.frame, self.paused = 0, False
         self.bind("<Configure>", self._on_resize)
         self.after(self.FRAME_MS, self._tick)
 
@@ -139,29 +139,40 @@ class Backdrop(tk.Canvas):
         return ImageTk.PhotoImage(img.filter(ImageFilter.GaussianBlur(blur))), h, pad
 
     def _blood(self, width, blur, alpha, colour, rng, frost):
-        """A drip: a thin streak that fades upward and ends in a round, glossy head."""
+        """A drip drawn per pixel: a thin wobbling rivulet that fades upward and ends
+        in a teardrop. Edges are anti-aliased analytically, the body is shaded like a
+        wet cylinder (dark rim, bright core) and carries a soft specular streak."""
         pad = width * 2 if frost else 0
         if frost:
             blur, alpha = blur * 1.5 + 4, min(255, alpha + 40)
         length = rng.randint(230, 350)
-        head = width * rng.uniform(.55, .8)
-        rgb = tuple(int(c * .78) for c in self._rgb(colour))       # blood is darker than the accent
-        glint = tuple(min(255, int(c * 1.6 + 40)) for c in rgb)
-        img = Image.new("RGBA", (width * 4 + pad * 2, length + pad * 2), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        cx = img.width / 2
-        end = pad + length - head * 2.2
-        half = .7 + width * .09 * 1.5
-        for y in range(pad, int(end)):
-            t = (y - pad) / max(1, end - pad)
-            w = .7 + width * .09 * (.5 + t)
-            d.line((cx - w, y, cx + w, y), fill=rgb + (int(alpha * t ** 1.4),))
-        d.polygon([(cx - half, end), (cx + half, end), (cx + head * .9, end + head),
-                   (cx - head * .9, end + head)], fill=rgb + (alpha,))
-        d.ellipse((cx - head, end + head * .2, cx + head, end + head * 2.2), fill=rgb + (alpha,))
-        d.ellipse((cx - head * .55, end + head * .75, cx - head * .15, end + head * 1.35),
-                  fill=glint + (int(alpha * .7),))
-        return ImageTk.PhotoImage(img.filter(ImageFilter.GaussianBlur(blur))), length, pad
+        W, H = width * 4 + pad * 2, length + pad * 2
+        r = width * rng.uniform(.5, .66)                 # radius of the drop
+        tail = r * rng.uniform(2.8, 3.8)                 # how long the teardrop tapers
+        ph1, ph2 = rng.uniform(0, 6.28), rng.uniform(0, 6.28)
+        y = np.arange(H, dtype=np.float32)[:, None]
+        x = np.arange(W, dtype=np.float32)[None, :]
+        top, end = float(pad), float(pad + length - 1)
+        t = np.clip((y - top) / length, 0, 1)            # 0 at the top of the streak, 1 at the drop
+        cx = W / 2 + .9 * np.sin(y * .021 + ph1) * (1 - t ** 4)
+        trail = (.45 + width * .045) * (1 + .28 * np.sin(y * .05 + ph2)) * (.6 + .4 * t)
+        yc = end - r
+        s_ = np.clip((y - (yc - tail)) / tail, 0, 1)
+        bulb = np.where(y <= yc, r * s_ ** 1.7,
+                        np.sqrt(np.maximum(0, r * r - (y - yc) ** 2)))
+        w = np.maximum(trail, bulb) * ((y >= top) & (y <= end + .5))
+        cov = np.clip(w - np.abs(x - cx) + .5, 0, 1) * (w > 0)
+        fade = np.clip(t / .45, 0, 1) ** 1.5
+        u = np.clip((x - cx) / np.maximum(w, .6), -1, 1)
+        nz = np.sqrt(1 - u * u)                          # surface normal of a round bead
+        base = np.array([c * .56 for c in self._rgb(colour)], dtype=np.float32)
+        col = base * (.42 + .78 * nz)[..., None]
+        thick = np.clip((w - .8) / 2.2, 0, 1) * (.35 + .65 * np.clip(bulb / r, 0, 1))
+        spec = np.exp(-((u + .42) / .17) ** 2) * thick   # glossy streak on the left
+        col = np.clip(col + spec[..., None] * np.array([255, 190, 185], np.float32) * .42, 0, 255)
+        a = np.clip(alpha * cov * fade * (.88 + .12 * nz) + spec * 70 * cov * fade, 0, 255)
+        img = Image.fromarray(np.dstack([col, a]).astype(np.uint8), "RGBA")
+        return ImageTk.PhotoImage(img.filter(ImageFilter.GaussianBlur(blur * .6))), length, pad
 
     def prewarm(self, looks):
         """Make the sprites of the other pages in the background, one per call."""
@@ -195,7 +206,8 @@ class Backdrop(tk.Canvas):
                 img, sprite_h, _pad = look[layer][n]
                 ax, ay = x + random.randint(0, gap // 2), random.randint(-sprite_h, h)
                 item = self.create_image(ax, ay, image=img, anchor="nw")
-                self.drops.append(_Actor(item, ax, ay, speed, layer, n, sprite_h))
+                jitter = random.uniform(.75, 1.3) if self.mode == "blood" else 1
+                self.drops.append(_Actor(item, ax, ay, speed * jitter, layer, n, sprite_h))
         for pane in self.panes:
             pane.build_items()
 
@@ -213,6 +225,9 @@ class Backdrop(tk.Canvas):
             pane.recolour()
 
     def _tick(self):
+        if self.paused:                              # hidden behind another view
+            self.after(120, self._tick)
+            return
         self.frame += 1
         for a in self.drops:
             a.y += a.speed
@@ -242,6 +257,82 @@ def logo(colour, size=256):
 
 
 # ------------------------------------------------------------ components
+
+def justified_paragraph(parent, text, width=420, font_size=15):
+    family = ctk.ThemeManager.theme["CTkFont"]["family"]
+    font = tkfont.Font(family=family, size=font_size)
+
+    padding = 2
+    available_width = width - 2 * padding
+
+    canvas = tk.Canvas(
+        parent,
+        width=width,
+        height=10,
+        bg=T["card"],
+        highlightthickness=0,
+        bd=0
+    )
+
+    words = text.split()
+    lines = []
+    current = []
+
+    # Wrap words according to the available width
+    for word in words:
+        candidate = " ".join(current + [word])
+
+        if font.measure(candidate) <= available_width:
+            current.append(word)
+        else:
+            if current:
+                lines.append(current)
+            current = [word]
+
+    if current:
+        lines.append(current)
+
+    line_height = font.metrics("linespace") + 6
+    y = padding
+
+    # Draw justified lines
+    for i, line in enumerate(lines):
+
+        # Keep the final line left-aligned
+        if i == len(lines) - 1 or len(line) == 1:
+            canvas.create_text(
+                padding,
+                y,
+                text=" ".join(line),
+                anchor="nw",
+                font=font,
+                fill=T["muted"]
+            )
+
+        else:
+            words_width = sum(font.measure(word) for word in line)
+            spacing = (available_width - words_width) / (len(line) - 1)
+
+            x = padding
+
+            for word in line:
+                canvas.create_text(
+                    x,
+                    y,
+                    text=word,
+                    anchor="nw",
+                    font=font,
+                    fill=T["muted"]
+                )
+
+                x += font.measure(word) + spacing
+
+        y += line_height
+
+    canvas.configure(height=y + padding)
+
+    return canvas
+
 def entry(master, **kw):
     """Borderless field with a single underline that lights up on focus."""
     e = themed(ctk.CTkEntry(master, height=36, corner_radius=0, border_width=0, **kw),
@@ -412,11 +503,11 @@ class Glass(tk.Canvas):
 class SlideSwitch(tk.Canvas):
     """Segmented control whose highlight glides to the chosen option."""
 
-    def __init__(self, master, items, command, width, height=38):
+    def __init__(self, master, items, command, width, height=38, size=13):
         self.s = master._apply_widget_scaling
         super().__init__(master, width=self.s(width), height=self.s(height),
                          highlightthickness=0, bd=0, cursor="hand2")
-        self.items, self.command = items, command
+        self.items, self.command, self.size = items, command, size
         self.index, self.x, self.v, self.job = 0, 0.0, 0.0, None
         self.shapes, self.dragged = {}, False
         self.bind("<ButtonPress-1>", lambda _e: setattr(self, "dragged", False))
@@ -452,7 +543,7 @@ class SlideSwitch(tk.Canvas):
             self.create_text((i + .5) * step, h / 2, text=text,
                              fill=T["accent_text"] if abs(self.x - i) < .5 else T["muted"],
                              font=(ctk.ThemeManager.theme["CTkFont"]["family"],
-                                   -round(self.s(13)), "bold"))
+                                   -round(self.s(self.size)), "bold"))
 
     def select(self, value, then=None):
         self.index = [v for v, _ in self.items].index(value)
@@ -787,13 +878,17 @@ class ModernApp(gui.App):
                                          font=ctk.CTkFont(size=19, weight="bold")),
                             text_color="text")
         self.brand.pack(side="left", padx=16, pady=10)
+        self.brand.configure(cursor="hand2")
+        self.brand.bind("<Button-1>", lambda _e: self._show_team(), add="+")
+        self._team_busy = self.team_open = False
+        self.bind("<Escape>", lambda _e: self._hide_team())
         gui._hooks.append(self._paint_logo)
         self._paint_logo()
         self.modes = SlideSwitch(bar, [("Light", "☀"), ("Dark", "☾")],
                                  self._on_theme, width=92)
         self.modes.pack(side="right", padx=(0, 12))
         self.nav = SlideSwitch(bar, [(n, n) for n in self.TAB_NAMES],
-                               self._show, width=400)
+                               self._show, width=440, height=44, size=12)
         self.nav.pack(side="right", padx=(0, 10))
 
         self.stack = card(self)
@@ -845,6 +940,125 @@ class ModernApp(gui.App):
     def _paint_logo(self):                     # follows the page accent
         mark = ctk.CTkImage(logo(T["brand"]), size=(30, 30))
         self.brand.configure(image=mark)
+
+    # TEAM = (
+    #     "Abdrahman Ezzat\t\t20241700493",
+    #     "Abdelrahman Elshahed\t20241700487",
+    #     "Ahmed Wael\t\t20241700083"
+    #     "Alia Wael\t\t\t20241700446",
+    #     "Aly Anany\t\t\t820241700529",
+    #     "Bushra Akram\t\t20241700184",
+    #     "Doha Ayman\t\t20241700434"
+    # )
+
+    TEAM = (
+        "Abdrahman Ezzat\t\t2024170****",
+        "Abdelrahman Elshahed\t2024170****",
+        "Ahmed Wael\t\t2024170****",
+        "Alia Wael\t\t\t2024170****",
+        "Aly Anany\t\t2024170****",
+        "Bushra Akram\t\t2024170****",
+        "Doha Ayman\t\t2024170****"
+    )
+
+    PARAGRAPH = ("This project was completed as part of the Digital Signal Processing "
+                 "course at the Faculty of Computer and Information Sciences (FCIS), "
+                 "under the supervision of Dr. Mervat Alkutt and the guidance of "
+                 "Teaching Assistant Ahmed Darweesh.")
+
+    def _build_team(self):
+        """A full-window view with its own moving background. It lives off-screen
+        until the logo is clicked, then glides up over the main page."""
+        view = themed(tk.Frame(self, bd=0, highlightthickness=0), bg="bg")
+        self.team_view = view
+        self.team_rain = Backdrop(view)
+        self.team_rain.cache = self.rain.cache            # same sprites, made once
+        self.team_rain.place(x=0, y=0, relwidth=1, relheight=1)
+        self.team_rain.bind("<Button-1>", lambda _e: self._hide_team())
+        panel = card(view)
+        panel.place(relx=.5, rely=.5, anchor="center")
+        self.team_logo = ctk.CTkLabel(panel, text="")
+        self.team_logo.pack(pady=(26, 6), padx=48)
+        themed(ctk.CTkLabel(panel, text="Enigma team",
+                            font=ctk.CTkFont(size=22, weight="bold")),
+               text_color="text").pack(pady=(0, 12))
+        for name in self.TEAM:
+            themed(ctk.CTkLabel(panel, text=name, font=ctk.CTkFont(size=14)),
+                   text_color="text").pack(pady=3)
+        themed(tk.Frame(panel, height=1, width=360), bg="border").pack(pady=(16, 12))
+
+        themed(ctk.CTkLabel(panel, text=self.PARAGRAPH, wraplength=320, justify="left",
+                            font=ctk.CTkFont(size=10)),
+               text_color="muted").pack(padx=32)
+
+        # justified_paragraph(
+        #     panel,
+        #     self.PARAGRAPH,
+        #     width=340,
+        #     font_size=9
+        # ).pack(padx=32)
+
+        primary_button(panel, "Back", self._hide_team).pack(pady=(18, 24), padx=60, fill="x")
+        gui._hooks.append(self._paint_team_logo)
+        self._paint_team_logo()
+
+    def _paint_team_logo(self):
+        if getattr(self, "team_logo", None):
+            self.team_logo.configure(image=ctk.CTkImage(logo(T["brand"]), size=(64, 64)))
+
+    def _glide(self, start, end, done=None, ms=420):
+        """Move the team view from rely=start to rely=end with an ease-in-out curve."""
+        t0 = time.perf_counter()
+        self._team_busy = True
+
+        def step():
+            p = min((time.perf_counter() - t0) * 1000 / ms, 1)
+            e = 4 * p ** 3 if p < .5 else 1 - (-2 * p + 2) ** 3 / 2
+            self.team_view.place_configure(rely=start + (end - start) * e)
+            if p < 1:
+                self.after(8, step)
+            else:
+                self._team_busy = False
+                if done:
+                    done()
+
+        step()
+
+    def _show_team(self):
+        if self._team_busy or self.team_open:
+            return
+        if not hasattr(self, "team_view"):
+            self._build_team()
+        self.team_view.place(x=0, rely=1, relwidth=1, relheight=1)
+        self.team_view.lift()
+        self.team_rain.paused = False
+        self.update_idletasks()
+        rain = self.team_rain
+        if rain._job:
+            rain.after_cancel(rain._job)
+            rain._job = None
+        rain.restyle("blood" if self.TAB_NAMES.index(self.current) == 2 else "bits")
+        if rain.size != (rain.winfo_width(), rain.winfo_height()):
+            rain.build()
+        self._paint_team_logo()
+        self.team_open = True
+
+        def settled():
+            self.rain.paused = True
+
+        self._glide(1, 0, settled)
+
+    def _hide_team(self):
+        if self._team_busy or not self.team_open:
+            return
+        self.team_open = False
+        self.rain.paused = False
+
+        def gone():
+            self.team_view.place_forget()
+            self.team_rain.paused = True
+
+        self._glide(0, 1, gone)
 
     def _set_icon(self):
         icon = logo("#dca848")
@@ -905,5 +1119,5 @@ class ModernApp(gui.App):
 
 
 if __name__ == "__main__":
-    ctk.set_appearance_mode("dark")
+    ctk.set_appearance_mode("Dark")
     ModernApp().mainloop()

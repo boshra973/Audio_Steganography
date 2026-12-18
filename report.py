@@ -172,6 +172,7 @@ def write_pdf(report, path):
     # ---- 4. Robustness ---------------------------------------------------------
     scenarios = report.get("scenarios", [])
     ber_target = report.get("ber_target", 0.01)
+    story.append(PageBreak())
     story.append(Paragraph("2. Robustness Report", h2))
     story.append(Paragraph("Bit Error Rate measured after the stego audio was attacked "
                            "(low-pass filter at 15 kHz and MP3 compression at 128 kbps). "
