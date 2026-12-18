@@ -54,8 +54,14 @@ class Embedder:
         return 10 * math.log10(signal_energy / noise_energy)
 
     def _get_alpha_k(self):
-        low = 0
-        high = 80.0
+        low = 0.0
+        high = 1.0
+
+        while self._calculate_snr(self._calculate_alpha(high)) > self._target_snr:
+            high *= 2
+
+            if high > 10000:
+                raise ValueError("Could not find upper bound.")
         while high - low > 1e-4:
             m = (low + high) / 2
             alpha_k = self._calculate_alpha(m)
