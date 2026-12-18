@@ -22,7 +22,7 @@ class Embedder:
         self._song = song
         self._fs = None
         self._bits = bits
-        self._target_snr = int(target_snr)
+        self._target_snr = float(target_snr)
         self._chips = chips
         self._b_k = b_k
 
@@ -82,5 +82,5 @@ class Embedder:
             p_k_n = self._b_k[start:end]
             self._y_r_Stego[start:end] = r_n + p_k_n * alpha_k[segment]
             self._y_l_Stego[start:end] = l_n + p_k_n * alpha_k[segment]
-            self._y_stego = np.column_stack((self._y_l_Stego, self._y_r_Stego))
+        self._y_stego = np.column_stack((self._y_l_Stego, self._y_r_Stego))
         return self._y_stego
